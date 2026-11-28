@@ -30,6 +30,12 @@ const addMinutesToTime = (hourStr: string, minuteStr: string, addMins: number) =
   return { hour: newH, minute: newM };
 };
 
+// Hilfsfunktion: Formatiert die Schülernummer (z. B. 1 -> #001)
+const formatStudentNumber = (num?: number | null) => {
+  if (num === undefined || num === null) return "";
+  return `#${String(num).padStart(3, "0")}`;
+};
+
 export default function Home() {
   // Authentifizierung (Login-Schutz)
   const [session, setSession] = useState<any>(null);
@@ -163,7 +169,6 @@ export default function Home() {
       setEndHour(end.hour);
       setEndMinute(end.minute);
     } else {
-      // Bei Wechsel von 5-Min.-Prüfungsminute auf reguläre 15-Min.-Fahrt auf gültige 15er-Minute runden
       const roundedM = String(Math.floor(parseInt(startMinute, 10) / 15) * 15).padStart(2, "0");
       setStartMinute(roundedM);
     }
@@ -419,9 +424,13 @@ export default function Home() {
     return { street: streetStr.trim(), number: "" };
   };
 
-  // 2. Daten laden
+  // 2. Daten laden (Schüler nach Schülernummer / Anlegedatum sortiert)
   const fetchData = async () => {
-    const { data: studentData } = await supabase.from("students").select("*").order("name", { ascending: true });
+    const { data: studentData } = await supabase
+      .from("students")
+      .select("*")
+      .order("student_number", { ascending: true, nullsFirst: false })
+      .order("created_at", { ascending: true });
     if (studentData) setStudents(studentData);
 
     const { data: aptData } = await supabase
@@ -495,7 +504,7 @@ export default function Home() {
     }
   };
 
-  // 3. Schüler anlegen mit Profil-Daten
+  // 3. Schüler anlegen mit Profil-Daten (Schülernummer wird automatisch fortlaufend von Supabase vergeben)
   const handleAddStudent = async () => {
     if (!newFirstName.trim() || !newLastName.trim()) {
       setStudentStatus("Bitte Vorname und Nachname eingeben!");
@@ -508,32 +517,40 @@ export default function Home() {
     const theoryExpiryCalculated = calculateTheoryExpiry(newTheoryCompletion);
     const practicalExpiryCalculated = calculatePracticalExpiry(newTheoryPassedDate);
 
-    const { error } = await supabase.from("students").insert([{ 
-      name: combinedName,
-      license_class: newLicenseClass || "Klasse B",
-      street: combinedStreet || null,
-      postal_code: newPostalCode.trim() || null,
-      city: newCity.trim() || null,
-      school_or_workplace: newSchoolWork.trim() || null,
-      phone: newPhone.trim() || null,
-      email: newEmail.trim() || null,
-      birth_date: newBirthDate || null,
-      has_glasses: newHasGlasses,
-      is_completed: newIsCompleted,
-      citizen_office_date: newCitizenOfficeDate || null,
-      theory_completion_date: newTheoryCompletion || null,
-      theory_exam_expiry: theoryExpiryCalculated || null,
-      theory_passed_date: newTheoryPassedDate || null,
-      practical_passed_date: newPracticalPassedDate || null,
-      practical_exam_expiry: practicalExpiryCalculated || null,
-      license_application_expiry: newLicenseExpiry || null,
-      notes: newNotes.trim() || null
-    }]);
+    const { data: insertedStudents, error } = await supabase
+      .from("students")
+      .insert([{ 
+        name: combinedName,
+        license_class: newLicenseClass || "Klasse B",
+        street: combinedStreet || null,
+        postal_code: newPostalCode.trim() || null,
+        city: newCity.trim() || null,
+        school_or_workplace: newSchoolWork.trim() || null,
+        phone: newPhone.trim() || null,
+        email: newEmail.trim() || null,
+        birth_date: newBirthDate || null,
+        has_glasses: newHasGlasses,
+        is_completed: newIsCompleted,
+        citizen_office_date: newCitizenOfficeDate || null,
+        theory_completion_date: newTheoryCompletion || null,
+        theory_exam_expiry: theoryExpiryCalculated || null,
+        theory_passed_date: newTheoryPassedDate || null,
+        practical_passed_date: newPracticalPassedDate || null,
+        practical_exam_expiry: practicalExpiryCalculated || null,
+        license_application_expiry: newLicenseExpiry || null,
+        notes: newNotes.trim() || null
+      }])
+      .select();
 
     if (error) {
       setStudentStatus("Fehler: " + error.message);
     } else {
-      setStudentStatus("Schüler hinzugefügt! ✅");
+      const assignedNum = insertedStudents?.[0]?.student_number;
+      setStudentStatus(
+        assignedNum
+          ? `Schüler ${formatStudentNumber(assignedNum)} hinzugefügt! ✅`
+          : "Schüler hinzugefügt! ✅"
+      );
       setNewFirstName("");
       setNewLastName("");
       setNewLicenseClass("Klasse B");
@@ -1127,6 +1144,7 @@ export default function Home() {
                 <option value="">-- Bitte wählen --</option>
                 {students.map((student) => (
                   <option key={student.id} value={student.id}>
+                    {student.student_number ? `${formatStudentNumber(student.student_number)} · ` : ""}
                     {student.name} ({student.license_class || "Klasse B"})
                   </option>
                 ))}
@@ -1452,7 +1470,7 @@ export default function Home() {
           </p>
         )}
 
-        {/* Liste aller Schüler mit farblicher Klassen-Markierung, Profil- und Lösch-Button */}
+        {/* Liste aller Schüler mit Schülernummer, farblicher Klassen-Markierung, Profil- und Lösch-Button */}
         {students.length > 0 && (
           <div className="border-t border-zinc-200 pt-3 max-h-52 overflow-y-auto space-y-2">
             <p className="text-[11px] font-bold text-zinc-400 uppercase tracking-wide mb-1">Vorhandene Schüler ({students.length})</p>
@@ -1461,6 +1479,11 @@ export default function Home() {
               return (
                 <div key={student.id} className="flex justify-between items-center bg-[#f7f5f0] px-3 py-2 rounded-lg border border-zinc-200 text-sm">
                   <div className="flex items-center gap-1.5 flex-wrap">
+                    {student.student_number && (
+                      <span className="bg-zinc-800 text-white font-mono text-[10px] px-1.5 py-0.5 rounded font-bold">
+                        {formatStudentNumber(student.student_number)}
+                      </span>
+                    )}
                     <span className="font-semibold text-zinc-800">{student.name}</span>
                     <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${badge.style}`}>
                       {badge.label}
@@ -1918,8 +1941,15 @@ export default function Home() {
                   {viewingStudent.name.charAt(0).toUpperCase()}
                 </div>
                 <div>
-                  <h2 className="text-xl font-bold text-zinc-900">{viewingStudent.name}</h2>
-                  <div className="flex flex-wrap gap-1.5 mt-0.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {viewingStudent.student_number && (
+                      <span className="bg-zinc-800 text-white font-mono text-xs px-2 py-0.5 rounded font-bold">
+                        {formatStudentNumber(viewingStudent.student_number)}
+                      </span>
+                    )}
+                    <h2 className="text-xl font-bold text-zinc-900">{viewingStudent.name}</h2>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 mt-1">
                     <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${classBadge.style}`}>
                       {classBadge.label}
                     </span>
@@ -2187,10 +2217,17 @@ export default function Home() {
               <X size={20} />
             </button>
 
-            <h2 className="text-lg font-bold mb-4 text-zinc-800 flex items-center gap-2">
-              <Pencil className="text-yellow-600" size={18} />
-              SCHÜLERPROFIL BEARBEITEN
-            </h2>
+            <div className="flex items-center gap-2 mb-4">
+              <h2 className="text-lg font-bold text-zinc-800 flex items-center gap-2">
+                <Pencil className="text-yellow-600" size={18} />
+                SCHÜLERPROFIL BEARBEITEN
+              </h2>
+              {editStudentProfile.student_number && (
+                <span className="bg-zinc-800 text-white font-mono text-xs px-2 py-0.5 rounded font-bold">
+                  {formatStudentNumber(editStudentProfile.student_number)}
+                </span>
+              )}
+            </div>
 
             <div className="space-y-3 max-h-[70vh] overflow-y-auto pr-1">
               <div className="grid grid-cols-2 gap-2">
@@ -2436,6 +2473,7 @@ export default function Home() {
                 >
                   {students.map((student) => (
                     <option key={student.id} value={student.id}>
+                      {student.student_number ? `${formatStudentNumber(student.student_number)} · ` : ""}
                       {student.name} ({student.license_class || "Klasse B"})
                     </option>
                   ))}
