@@ -466,12 +466,16 @@ export default function Home() {
       pruefungCount: 0,
       totalMin: 0,
       firstLessonDate: "",
+      firstExamDate: "",
     };
 
     studentApts.forEach((apt) => {
       const dur = Math.max(0, timeToMinutes(apt.end_time) - timeToMinutes(apt.start_time));
       if (apt.drive_type === "Prüfung") {
         stats.pruefungCount += 1;
+        if (apt.date && (!stats.firstExamDate || apt.date < stats.firstExamDate)) {
+          stats.firstExamDate = apt.date;
+        }
       } else {
         stats.totalMin += dur;
         if (apt.date && (!stats.firstLessonDate || apt.date < stats.firstLessonDate)) {
@@ -508,10 +512,12 @@ export default function Home() {
       student.theory_passed_date
     );
 
-    // 2. Erste Fahrstunde bis bestandene Praxisprüfung
+    // 2. Erste Fahrstunde bis erste praktische Prüfung (Nachprüfungen werden ignoriert;
+    // Fallback auf practical_passed_date, falls im Kalender kein Prüfungstermin eingetragen wurde)
+    const firstPracticalEnd = stats.firstExamDate || student.practical_passed_date;
     const firstDriveToPracticalMonths = diffInMonths(
       stats.firstLessonDate,
-      student.practical_passed_date
+      firstPracticalEnd
     );
 
     // 3. Anmeldung beim Bürgeramt bis bestandene Praxisprüfung
@@ -531,6 +537,7 @@ export default function Home() {
 
     return {
       firstLessonDate: stats.firstLessonDate,
+      firstExamDate: firstPracticalEnd,
       theoryToExamMonths,
       firstDriveToPracticalMonths,
       registrationToPracticalMonths,
@@ -553,25 +560,33 @@ export default function Home() {
     };
   };
 
-  // Durchschnittliche Zeitfenster (in Monaten) NUR über abgeschlossene Ausbildungen
-  const getCompletedTimeframeAverages = () => {
-    const completedStudents = students.filter((s) => Boolean(s.is_completed));
+  // Durchschnittliche Zeitfenster (in Monaten):
+  // - Punkt 1: Alle Schüler (abgeschlossen + aktiv), die die Theorie bestanden haben
+  // - Punkt 2 & 3: Nur abgeschlossene Ausbildungen
+  const getTimeframeAverages = () => {
     const t1Values: number[] = [];
     const t2Values: number[] = [];
     const t3Values: number[] = [];
 
-    completedStudents.forEach((student) => {
+    students.forEach((student) => {
       const tf = getStudentTimeframes(student);
-      if (tf.theoryToExamMonths !== null) t1Values.push(tf.theoryToExamMonths);
-      if (tf.firstDriveToPracticalMonths !== null) t2Values.push(tf.firstDriveToPracticalMonths);
-      if (tf.registrationToPracticalMonths !== null) t3Values.push(tf.registrationToPracticalMonths);
+
+      // Punkt 1: auch aktive Schüler mit bestandener Theorieprüfung einbeziehen
+      if (tf.theoryToExamMonths !== null) {
+        t1Values.push(tf.theoryToExamMonths);
+      }
+
+      // Punkt 2 & 3: nur abgeschlossene Ausbildungen
+      if (Boolean(student.is_completed)) {
+        if (tf.firstDriveToPracticalMonths !== null) t2Values.push(tf.firstDriveToPracticalMonths);
+        if (tf.registrationToPracticalMonths !== null) t3Values.push(tf.registrationToPracticalMonths);
+      }
     });
 
     const avg = (arr: number[]) =>
       arr.length > 0 ? arr.reduce((sum, v) => sum + v, 0) / arr.length : null;
 
     return {
-      completedCount: completedStudents.length,
       t1Avg: avg(t1Values),
       t1Count: t1Values.length,
       t2Avg: avg(t2Values),
@@ -1229,7 +1244,7 @@ export default function Home() {
         const completedAvg = getCompletedPracticeAverage();
         const uebungDiffMin = stats.uebungMin - completedAvg.avgUebungMin;
         const studentTf = getStudentTimeframes(viewingStudent);
-        const tfAvgs = getCompletedTimeframeAverages();
+        const tfAvgs = getTimeframeAverages();
         return (
           <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
             <div className="bg-white max-w-lg w-full p-6 rounded-xl shadow-2xl border border-zinc-300 relative max-h-[90vh] overflow-y-auto">
@@ -1351,24 +1366,24 @@ export default function Home() {
                   )}
                 </div>
 
-                {/* Zeitlicher Rahmen (in Monaten) + Schnitt abgeschlossener Ausbildungen */}
+                {/* Zeitlicher Rahmen (in Monaten) + Durchschnitt */}
                 <div className="border-t border-zinc-200 pt-3">
                   <div className="flex justify-between items-center mb-2 gap-2 flex-wrap">
                     <span className="block text-[10px] font-bold text-zinc-600 uppercase flex items-center gap-1">
                       <Clock size={12} className="text-zinc-500" /> Zeitlicher Rahmen (in Monaten)
                     </span>
                     <span className="text-[10px] font-bold text-zinc-500">
-                      Schüler vs. Ø Abgeschlossen
+                      Schüler vs. Ø Vergleich
                     </span>
                   </div>
 
                   <div className="space-y-1.5 text-xs">
-                    {/* 1. Theorie-Abschluss bis bestandene Theorieprüfung */}
+                    {/* 1. Theorie-Abschluss bis bestandene Theorieprüfung (inkl. aktive Schüler mit bestandener Theorie) */}
                     <div className="bg-white p-2 rounded border border-zinc-200 flex items-center justify-between gap-2">
                       <div>
                         <span className="font-bold text-zinc-800 block">1. Theorie-Abschluss → Theorieprüfung</span>
                         <span className="text-[10px] text-zinc-500">
-                          Ø Abgeschlossen ({tfAvgs.t1Count}): <strong>{formatMonths(tfAvgs.t1Avg)}</strong>
+                          Ø Alle mit best. Theorie ({tfAvgs.t1Count}): <strong>{formatMonths(tfAvgs.t1Avg)}</strong>
                         </span>
                       </div>
                       <span className="font-black text-zinc-900 bg-[#f4f2ec] px-2 py-1 rounded shrink-0">
@@ -1376,10 +1391,10 @@ export default function Home() {
                       </span>
                     </div>
 
-                    {/* 2. Erste Fahrstunde bis bestandene Praxisprüfung */}
+                    {/* 2. Erste Fahrstunde bis erste praktische Prüfung (nur abgeschlossene, ohne Nachprüfungen) */}
                     <div className="bg-white p-2 rounded border border-zinc-200 flex items-center justify-between gap-2">
                       <div>
-                        <span className="font-bold text-zinc-800 block">2. Erste Fahrstunde → Praxisprüfung</span>
+                        <span className="font-bold text-zinc-800 block">2. Erste Fahrstunde → 1. Praxisprüfung</span>
                         <span className="text-[10px] text-zinc-500">
                           Ø Abgeschlossen ({tfAvgs.t2Count}): <strong>{formatMonths(tfAvgs.t2Avg)}</strong>
                           {studentTf.firstLessonDate && ` · Start: ${formatDateGerman(studentTf.firstLessonDate)}`}
@@ -1390,10 +1405,10 @@ export default function Home() {
                       </span>
                     </div>
 
-                    {/* 3. Anmeldung Bürgeramt bis bestandene Praxisprüfung */}
+                    {/* 3. Anmeldung Bürgeramt bis bestandene Praxisprüfung (nur abgeschlossene) */}
                     <div className="bg-white p-2 rounded border border-zinc-200 flex items-center justify-between gap-2">
                       <div>
-                        <span className="font-bold text-zinc-800 block">3. Bürgeramt (Zulassung) → Praxisprüfung</span>
+                        <span className="font-bold text-zinc-800 block">3. Bürgeramt (Zulassung) → best. Praxisprüfung</span>
                         <span className="text-[10px] text-zinc-500">
                           Ø Abgeschlossen ({tfAvgs.t3Count}): <strong>{formatMonths(tfAvgs.t3Avg)}</strong>
                         </span>
