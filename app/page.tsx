@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { createClient } from "@supabase/supabase-js";
-import { User, Clock, CalendarDays, Calendar as CalendarIcon, ListTodo, Car, UserPlus, Trash2, KeyRound, ChevronLeft, ChevronRight, MapPin, Pencil, X, Eye, Phone, Mail, MapPinned, Building2, Calendar, FileText, AlertTriangle, CheckCircle, Lock, LogOut, Fuel, ArrowUpDown, Search } from "lucide-react";
+import { User, Clock, CalendarDays, Calendar as CalendarIcon, ListTodo, Car, UserPlus, Trash2, KeyRound, ChevronLeft, ChevronRight, MapPin, Pencil, X, Eye, Phone, Mail, MapPinned, Building2, Calendar, FileText, AlertTriangle, CheckCircle, Lock, LogOut, Fuel, ArrowUpDown, Search, Link2, Check, RefreshCw } from "lucide-react";
 
 // 1. Supabase Verbindung
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
@@ -17,6 +17,7 @@ const TRANSMISSIONS = ["Schalter", "Automatik"] as const;
 type StudentSortField = "student_number" | "last_name" | "first_name" | "expiry_date";
 type SortDirection = "asc" | "desc";
 type StudentStatusFilter = "all" | "active" | "completed";
+type UserRole = "teacher" | "student" | null;
 
 // Hilfsfunktion: Erlaubte Getriebe je nach Führerscheinklasse
 const getAllowedCarsForClass = (licenseClass?: string): ("Automatik" | "Schalter")[] => {
@@ -41,16 +42,36 @@ const formatStudentNumber = (num?: number | null) => {
 };
 
 export default function Home() {
-  // Authentifizierung (Login-Schutz)
+  // Authentifizierung & Rolle
   const [session, setSession] = useState<any>(null);
+  const [userRole, setUserRole] = useState<UserRole>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState("");
 
+  // Einladungslink-Zustände (für Schüler-Registrierung)
+  const [inviteToken, setInviteToken] = useState<string>("");
+  const [inviteStudentFirstName, setInviteStudentFirstName] = useState<string>("");
+  const [inviteInvalid, setInviteInvalid] = useState<boolean>(false);
+  const [inviteChecking, setInviteChecking] = useState<boolean>(false);
+  const [regEmail, setRegEmail] = useState("");
+  const [regPassword, setRegPassword] = useState("");
+  const [regPasswordConfirm, setRegPasswordConfirm] = useState("");
+  const [regError, setRegError] = useState("");
+  const [regSubmitting, setRegSubmitting] = useState(false);
+
+  // Feedback für kopierten Einladungslink (Student-ID)
+  const [copiedInviteId, setCopiedInviteId] = useState<string>("");
+
+  // Daten für Lehrer-Ansicht
   const [students, setStudents] = useState<any[]>([]);
   const [appointments, setAppointments] = useState<any[]>([]);
   const [vehicles, setVehicles] = useState<any[]>([]);
+
+  // Daten für Schüler-Ansicht (nur eigenes Profil + anonymisierte Kalender-Slots)
+  const [ownStudentProfile, setOwnStudentProfile] = useState<any>(null);
+  const [studentCalendarSlots, setStudentCalendarSlots] = useState<any[]>([]);
 
   // Suche, Filter & Sortierung der Schülerliste
   const [studentSearchQuery, setStudentSearchQuery] = useState("");
@@ -127,32 +148,190 @@ export default function Home() {
   const [weekOffset, setWeekOffset] = useState(0);
   const [mounted, setMounted] = useState(false);
 
+  // Rolle & zugehörige Daten laden
+  const loadSessionContext = async (activeSession: any) => {
+    if (!activeSession?.user?.id) {
+      setUserRole(null);
+      setStudents([]);
+      setAppointments([]);
+      setVehicles([]);
+      setOwnStudentProfile(null);
+      setStudentCalendarSlots([]);
+      setAuthLoading(false);
+      return;
+    }
+
+    const { data: roleRow } = await supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", activeSession.user.id)
+      .maybeSingle();
+
+    const detectedRole: UserRole = roleRow?.role === "teacher" ? "teacher" : "student";
+    setUserRole(detectedRole);
+
+    if (detectedRole === "teacher") {
+      await fetchTeacherData();
+    } else {
+      await fetchStudentData(activeSession.user.id);
+    }
+
+    setAuthLoading(false);
+  };
+
   useEffect(() => {
     setMounted(true);
+
+    // Einladungs-Parameter (?invite=...) aus der URL prüfen
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const tokenParam = params.get("invite");
+      if (tokenParam) {
+        setInviteToken(tokenParam);
+        setInviteChecking(true);
+        supabase
+          .rpc("get_invite_info", { p_token: tokenParam })
+          .then(({ data, error }) => {
+            setInviteChecking(false);
+            const row = Array.isArray(data) ? data[0] : data;
+            if (error || !row || row.already_used) {
+              setInviteInvalid(true);
+            } else {
+              setInviteStudentFirstName(row.student_name || "");
+              setInviteInvalid(false);
+            }
+          });
+      }
+    }
 
     // Aktuelle Sitzung prüfen
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session);
-      setAuthLoading(false);
-      if (session) {
-        fetchData();
-      }
+      loadSessionContext(session);
     });
 
     // Auf Login / Logout reagieren
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setSession(session);
-      if (session) {
-        fetchData();
-      } else {
-        setStudents([]);
-        setAppointments([]);
-        setVehicles([]);
-      }
+      loadSessionContext(session);
     });
 
     return () => subscription.unsubscribe();
   }, []);
+
+  // Einladungslink in die Zwischenablage kopieren
+  const handleCopyInviteLink = async (student: any) => {
+    if (!student?.invite_token || typeof window === "undefined") return;
+    const url = `${window.location.origin}/?invite=${student.invite_token}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedInviteId(student.id);
+      setTimeout(() => setCopiedInviteId(""), 3000);
+    } catch {
+      window.prompt("Einladungslink kopieren:", url);
+    }
+  };
+
+  // Neuen Einmal-Einladungslink für einen Schüler erzeugen (z. B. bei neuem Gerät / Passwort-Reset)
+  const handleRegenerateInvite = async (student: any) => {
+    if (!window.confirm(`Neuen Einladungslink für "${student.name}" erstellen? (Der bisherige Zugang wird dabei getrennt)`)) {
+      return;
+    }
+    const newToken = crypto.randomUUID();
+    const { error } = await supabase
+      .from("students")
+      .update({
+        invite_token: newToken,
+        invite_used: false,
+        user_id: null,
+      })
+      .eq("id", student.id);
+
+    if (error) {
+      alert("Fehler beim Erstellen eines neuen Links: " + error.message);
+    } else {
+      await fetchTeacherData();
+      if (viewingStudent && viewingStudent.id === student.id) {
+        setViewingStudent({
+          ...viewingStudent,
+          invite_token: newToken,
+          invite_used: false,
+          user_id: null,
+        });
+      }
+    }
+  };
+
+  // Schüler-Registrierung über Einmal-Link abschließen
+  const handleRegisterWithInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRegError("");
+
+    if (!inviteToken || inviteInvalid) {
+      setRegError("Dieser Einladungslink ist ungültig oder wurde bereits verwendet.");
+      return;
+    }
+    if (regPassword.length < 6) {
+      setRegError("Das Passwort muss mindestens 6 Zeichen lang sein.");
+      return;
+    }
+    if (regPassword !== regPasswordConfirm) {
+      setRegError("Die beiden Passwörter stimmen nicht überein.");
+      return;
+    }
+
+    setRegSubmitting(true);
+
+    // 1. Account in Supabase Auth anlegen
+    const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+      email: regEmail.trim(),
+      password: regPassword,
+    });
+
+    if (signUpError) {
+      setRegSubmitting(false);
+      setRegError("Registrierung fehlgeschlagen: " + signUpError.message);
+      return;
+    }
+
+    // Falls keine direkte Session zurückkam, einmal einloggen
+    let activeSession = signUpData.session;
+    if (!activeSession) {
+      const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
+        email: regEmail.trim(),
+        password: regPassword,
+      });
+      if (signInError || !signInData.session) {
+        setRegSubmitting(false);
+        setRegError(
+          "Account erstellt, aber automatischer Login fehlgeschlagen. Bitte prüfe in Supabase unter Authentication -> Providers -> Email, ob 'Confirm email' deaktiviert ist."
+        );
+        return;
+      }
+      activeSession = signInData.session;
+    }
+
+    // 2. Einladungs-Token einlösen & Schülerprofil verknüpfen
+    const { data: claimed, error: claimError } = await supabase.rpc("claim_student_invite", {
+      p_token: inviteToken,
+    });
+
+    setRegSubmitting(false);
+
+    if (claimError || !claimed) {
+      await supabase.auth.signOut();
+      setRegError("Der Einladungslink konnte nicht eingelöst werden (eventuell bereits verwendet).");
+      return;
+    }
+
+    // URL bereinigen (?invite= entfernen)
+    if (typeof window !== "undefined") {
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+    setInviteToken("");
+    setSession(activeSession);
+    await loadSessionContext(activeSession);
+  };
 
   // Passende Fahrzeuge aus der Flotte für eine Führerscheinklasse filtern
   const getMatchingVehiclesForClass = (licenseClass?: string) => {
@@ -160,9 +339,7 @@ export default function Home() {
     return vehicles.filter((v) => allowedTransmissions.includes(v.transmission));
   };
 
-  // Fahrtart ändern:
-  // - Abschlussfahrt B197 -> automatisch 15 Min. Slot & Schalter
-  // - Praktische Prüfung -> automatisch 60 Min. Planungs-Slot (zählt in Statistik als 55 Min.)
+  // Fahrtart ändern
   const handleDriveTypeChange = (newType: string) => {
     setDriveType(newType);
     if (newType === "Abschlussfahrt B197") {
@@ -205,7 +382,7 @@ export default function Home() {
     }
   };
 
-  // Startzeit-Änderung (hält bei Abschlussfahrt B197 15 Min. und bei Prüfung 60 Min. Slot bei)
+  // Startzeit-Änderung
   const handleStartHourChange = (h: string) => {
     setStartHour(h);
     if (driveType === "Abschlussfahrt B197") {
@@ -435,7 +612,6 @@ export default function Home() {
   };
 
   // Hilfsfunktion: Relevantes Ablaufdatum eines Schülers ermitteln
-  // (Ablauf theoretische Prüfung falls bestanden, sonst Zulassungsfrist)
   const getRelevantExpiryDate = (student: any): string => {
     if (student?.theory_passed_date) {
       return calculatePracticalExpiry(student.theory_passed_date);
@@ -450,11 +626,9 @@ export default function Home() {
     const numericQuery = rawQuery.replace(/^#/, "").replace(/^0+/, "");
 
     const filtered = students.filter((s) => {
-      // Status-Filter
       if (studentStatusFilter === "active" && Boolean(s.is_completed)) return false;
       if (studentStatusFilter === "completed" && !Boolean(s.is_completed)) return false;
 
-      // Suchfeld-Filter (Schülernummer, Name, Führerscheinklasse, Ort)
       if (!rawQuery) return true;
 
       const formattedNum = formatStudentNumber(s.student_number).toLowerCase();
@@ -493,7 +667,6 @@ export default function Home() {
         return nameA.first.localeCompare(nameB.first, "de", { sensitivity: "base" }) * dirMultiplier;
       }
 
-      // expiry_date: Ablaufdatum von entweder Theoretischer Prüfung (falls bestanden) oder Zulassung
       const expA = getRelevantExpiryDate(a);
       const expB = getRelevantExpiryDate(b);
       if (!expA && !expB) {
@@ -507,8 +680,8 @@ export default function Home() {
     });
   };
 
-  // 2. Daten laden (Schüler nach Schülernummer / Anlegedatum sortiert)
-  const fetchData = async () => {
+  // Daten für Lehrer laden
+  const fetchTeacherData = async () => {
     const { data: studentData } = await supabase
       .from("students")
       .select("*")
@@ -535,6 +708,24 @@ export default function Home() {
         setSelectedVehicleId(vehicleData[0].id);
         setCar(vehicleData[0].transmission === "Schalter" ? "Schalter" : "Automatik");
       }
+    }
+  };
+
+  // Daten für Schüler laden (strikt nur eigenes Profil + anonymisierte Kalender-Slots)
+  const fetchStudentData = async (userId: string) => {
+    const { data: myStudent } = await supabase
+      .from("students")
+      .select("*")
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    setOwnStudentProfile(myStudent || null);
+
+    const { data: slotsData } = await supabase.rpc("get_student_calendar_slots");
+    if (slotsData) {
+      setStudentCalendarSlots(slotsData);
+    } else {
+      setStudentCalendarSlots([]);
     }
   };
 
@@ -567,7 +758,7 @@ export default function Home() {
       setNewFuelType("Diesel");
       setNewTransmission("Schalter");
       setNewLicensePlate("");
-      fetchData();
+      fetchTeacherData();
       setTimeout(() => setVehicleStatus(""), 3000);
     }
   };
@@ -583,11 +774,11 @@ export default function Home() {
       if (String(selectedVehicleId) === String(vehicleId)) {
         setSelectedVehicleId("");
       }
-      fetchData();
+      fetchTeacherData();
     }
   };
 
-  // 3. Schüler anlegen mit Profil-Daten (Schülernummer wird automatisch fortlaufend von Supabase vergeben)
+  // Schüler anlegen mit Profil-Daten
   const handleAddStudent = async () => {
     if (!newFirstName.trim() || !newLastName.trim()) {
       setStudentStatus("Bitte Vorname und Nachname eingeben!");
@@ -653,12 +844,12 @@ export default function Home() {
       setNewPracticalPassedDate("");
       setNewLicenseExpiry("");
       setNewNotes("");
-      fetchData();
+      fetchTeacherData();
       setTimeout(() => setStudentStatus(""), 3000);
     }
   };
 
-  // 4. Schüler Profil aktualisieren
+  // Schüler Profil aktualisieren
   const handleUpdateStudentProfile = async () => {
     if (!editStudentProfile) return;
     if (!editFirstName.trim() || !editLastName.trim()) {
@@ -700,11 +891,11 @@ export default function Home() {
       alert("Fehler beim Speichern des Profils: " + error.message);
     } else {
       setEditStudentProfile(null);
-      fetchData();
+      fetchTeacherData();
     }
   };
 
-  // 5. Schüler löschen
+  // Schüler löschen
   const handleDeleteStudent = async (studentId: string, studentName: string) => {
     if (!window.confirm(`Schüler "${studentName}" wirklich löschen? (Dabei werden auch alle zugehörigen Termine entfernt)`)) return;
 
@@ -714,11 +905,11 @@ export default function Home() {
     if (error) {
       alert("Fehler beim Löschen des Schülers: " + error.message);
     } else {
-      fetchData();
+      fetchTeacherData();
     }
   };
 
-  // 6. Termin speichern (inkl. konkretem Fahrzeug & Kennzeichen)
+  // Termin speichern
   const handleSave = async () => {
     if (!selectedStudent || !date) {
       setStatus("Bitte Schüler und Datum ausfüllen!");
@@ -767,12 +958,12 @@ export default function Home() {
       setDate("");
       setPickupLocation("Fahrschule");
       setDriveType("Übungsfahrt");
-      fetchData();
+      fetchTeacherData();
       setTimeout(() => setStatus(""), 3000);
     }
   };
 
-  // 7. Termin löschen
+  // Termin löschen
   const handleDelete = async (id: string) => {
     if (!window.confirm("Diesen Termin wirklich löschen?")) return;
 
@@ -781,11 +972,11 @@ export default function Home() {
     if (error) {
       alert("Fehler beim Löschen: " + error.message);
     } else {
-      fetchData();
+      fetchTeacherData();
     }
   };
 
-  // 8. Termin Bearbeiten Modal öffnen
+  // Termin Bearbeiten Modal öffnen
   const openEditModal = (apt: any) => {
     setEditingApt(apt);
     setEditStudentId(apt.student_id);
@@ -820,7 +1011,7 @@ export default function Home() {
     setEditPickupLocation(apt.pickup_location || "Fahrschule");
   };
 
-  // 9. Termin aktualisieren
+  // Termin aktualisieren
   const handleUpdate = async () => {
     if (!editingApt) return;
 
@@ -863,7 +1054,7 @@ export default function Home() {
       alert("Fehler beim Aktualisieren: " + error.message);
     } else {
       setEditingApt(null);
-      fetchData();
+      fetchTeacherData();
     }
   };
 
@@ -909,16 +1100,14 @@ export default function Home() {
     return parseInt(parts[0]) * 60 + parseInt(parts[1]);
   };
 
-  // Statistik-Minuten für einen Termin:
-  // Praktische Prüfung belegt im Kalender zwar ein 60-Min-Fenster, zählt in Statistiken aber als 55 Min.
+  // Statistik-Minuten für einen Termin
   const getAppointmentStatMinutes = (apt: any) => {
     if (apt.drive_type === "Prüfung") return 55;
     return Math.max(0, timeToMinutes(apt.end_time) - timeToMinutes(apt.start_time));
   };
 
-  // Fahrstunden-Statistik für einen Schüler berechnen (inkl. separater B197-Schaltwagen-Stunden & Abschlussfahrt)
-  const getStudentDrivingStats = (studentId: string) => {
-    const studentApts = appointments.filter((apt) => apt.student_id === studentId);
+  // Fahrstunden-Statistik für einen Schüler berechnen (aus beliebiger Terminliste)
+  const computeStatsFromList = (aptList: any[]) => {
     const stats = {
       uebungMin: 0,
       ueberlandMin: 0,
@@ -934,7 +1123,7 @@ export default function Home() {
       firstExamDate: "",
     };
 
-    studentApts.forEach((apt) => {
+    aptList.forEach((apt) => {
       const dur = getAppointmentStatMinutes(apt);
       const isSchalter = apt.car === "Schalter";
 
@@ -969,6 +1158,11 @@ export default function Home() {
     });
 
     return stats;
+  };
+
+  const getStudentDrivingStats = (studentId: string) => {
+    const studentApts = appointments.filter((apt) => apt.student_id === studentId);
+    return computeStatsFromList(studentApts);
   };
 
   // Hilfsfunktion: Differenz zwischen zwei YYYY-MM-DD Daten in Monaten (1 Monat = 30,4375 Tage)
@@ -1117,19 +1311,6 @@ export default function Home() {
     return { borderStyle, bgStyle, timeTextBg };
   };
 
-  const selectedStudentObj = students.find((s) => String(s.id) === String(selectedStudent));
-  const allowedCarsForCreate = getAllowedCarsForClass(selectedStudentObj?.license_class);
-  const matchingVehiclesForCreate = getMatchingVehiclesForClass(selectedStudentObj?.license_class);
-  const createMinuteOptions = driveType === "Prüfung" ? minutes5 : minutes15;
-
-  const editStudentObj = students.find((s) => String(s.id) === String(editStudentId));
-  const allowedCarsForEdit = getAllowedCarsForClass(editStudentObj?.license_class);
-  const matchingVehiclesForEdit = getMatchingVehiclesForClass(editStudentObj?.license_class);
-  const editMinuteOptions = editDriveType === "Prüfung" ? minutes5 : minutes15;
-  const displayedStudents = getFilteredAndSortedStudents();
-  const activeStudentsCount = students.filter((s) => !Boolean(s.is_completed)).length;
-  const completedStudentsCount = students.filter((s) => Boolean(s.is_completed)).length;
-
   // Ladebildschirm während Session-Check
   if (authLoading) {
     return (
@@ -1139,7 +1320,105 @@ export default function Home() {
     );
   }
 
-  // Login-Bildschirm, falls nicht eingeloggt
+  // =========================================================================
+  // ANSICHT 1: EINLADUNGSLINK REGISTRIERUNG (nicht eingeloggt + ?invite=...)
+  // =========================================================================
+  if (!session && inviteToken) {
+    return (
+      <div className="min-h-screen bg-[#f7f5f0] text-zinc-900 p-4 font-sans flex flex-col items-center justify-center">
+        <div className="max-w-sm w-full bg-white p-8 rounded-xl shadow-xl border border-zinc-200">
+          <div className="flex flex-col items-center border-b-4 border-red-600 pb-4 mb-6">
+            <img src="/logo.png" alt="Buzziol Fahrschule Logo" className="h-14 object-contain mb-2" />
+            <p className="text-zinc-500 text-xs font-bold uppercase tracking-wider">
+              Schüler-Zugang einrichten
+            </p>
+          </div>
+
+          {inviteChecking ? (
+            <p className="text-sm text-zinc-600 text-center font-semibold py-4">
+              Einladungslink wird geprüft...
+            </p>
+          ) : inviteInvalid ? (
+            <div className="space-y-4 text-center">
+              <div className="bg-red-50 border border-red-200 text-red-700 text-xs font-semibold p-3 rounded-lg">
+                Dieser Einladungslink ist ungültig oder wurde bereits verwendet. Bitte frag deinen Fahrlehrer nach einem neuen Link.
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (typeof window !== "undefined") {
+                    window.history.replaceState({}, "", window.location.pathname);
+                  }
+                  setInviteToken("");
+                }}
+                className="w-full bg-zinc-800 hover:bg-zinc-700 text-white font-bold py-2.5 rounded-lg text-xs"
+              >
+                ZUR ANMELDUNG
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handleRegisterWithInvite} className="space-y-4">
+              <div className="bg-yellow-500/15 border border-yellow-500/40 rounded-lg p-3 text-xs text-zinc-800">
+                Hallo <strong>{inviteStudentFirstName || "Fahrschüler"}</strong>! Lege dir jetzt deine eigene E-Mail-Adresse und ein Passwort für deinen persönlichen Bereich fest.
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase">Deine E-Mail-Adresse</label>
+                <input
+                  type="email"
+                  required
+                  placeholder="name@beispiel.de"
+                  className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm focus:outline-none focus:border-yellow-600"
+                  value={regEmail}
+                  onChange={(e) => setRegEmail(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase">Eigenes Passwort (min. 6 Zeichen)</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm focus:outline-none focus:border-yellow-600"
+                  value={regPassword}
+                  onChange={(e) => setRegPassword(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase">Passwort bestätigen</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm focus:outline-none focus:border-yellow-600"
+                  value={regPasswordConfirm}
+                  onChange={(e) => setRegPasswordConfirm(e.target.value)}
+                />
+              </div>
+
+              {regError && (
+                <p className="text-xs font-semibold text-red-600 text-center">{regError}</p>
+              )}
+
+              <button
+                type="submit"
+                disabled={regSubmitting}
+                className="w-full bg-yellow-500 hover:bg-yellow-400 text-zinc-950 font-bold py-3 rounded-lg transition-all active:scale-95 shadow-md text-sm disabled:opacity-60"
+              >
+                {regSubmitting ? "WIRD EINGERICHTET..." : "ZUGANG ERSTELLEN & STARTEN"}
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // ANSICHT 2: LOGIN-BILDSCHIRM (Lehrer & Schüler)
+  // =========================================================================
   if (!session) {
     return (
       <div className="min-h-screen bg-[#f7f5f0] text-zinc-900 p-4 font-sans flex flex-col items-center justify-center">
@@ -1189,6 +1468,353 @@ export default function Home() {
       </div>
     );
   }
+
+  // =========================================================================
+  // ANSICHT 3: GESCHÜTZTE SCHÜLER-ANSICHT (nur eigene Daten + "Belegt"-Blöcke)
+  // =========================================================================
+  if (userRole === "student") {
+    const ownSlots = studentCalendarSlots.filter((slot) => Boolean(slot.is_own));
+    const myStats = computeStatsFromList(ownSlots);
+    const myClassBadge = getLicenseClassBadge(ownStudentProfile?.license_class);
+    const myIsB197 = (ownStudentProfile?.license_class || "Klasse B") === "Klasse B197";
+    const mySchalterUnits = (myStats.schalterTrainingMin / 45).toFixed(1).replace(".0", "").replace(".", ",");
+    const mySchalterTargetMet = myStats.schalterTrainingMin >= 450;
+
+    return (
+      <div className="min-h-screen bg-[#f7f5f0] text-zinc-900 p-4 font-sans pb-20">
+        {/* Header */}
+        <div className="max-w-6xl mx-auto mt-6 border-b-4 border-red-600 pb-4 mb-8 flex flex-col items-center relative">
+          <button
+            onClick={handleLogout}
+            className="sm:absolute sm:right-0 sm:top-0 mb-3 sm:mb-0 bg-zinc-200 hover:bg-zinc-300 text-zinc-800 text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors"
+            title="Abmelden"
+          >
+            <LogOut size={14} /> Abmelden
+          </button>
+
+          <img
+            src="/logo.png"
+            alt="Buzziol Fahrschule Logo"
+            className="h-14 object-contain mb-2"
+          />
+          <p className="text-zinc-600 text-sm">
+            Hallo {ownStudentProfile ? splitFullName(ownStudentProfile.name).first : ""}! 👋 Dein persönlicher Ausbildungsbereich.
+          </p>
+        </div>
+
+        {!ownStudentProfile ? (
+          <div className="max-w-md mx-auto bg-white p-6 rounded-xl shadow-xl border border-zinc-200 text-center space-y-3">
+            <p className="text-sm font-bold text-zinc-800">Dein Account ist noch keinem Schülerprofil zugeordnet.</p>
+            <p className="text-xs text-zinc-600">Bitte nutze den persönlichen Einladungslink deines Fahrlehrers.</p>
+          </div>
+        ) : (
+          <>
+            {/* Persönliche Übersicht & Ausbildungsstand */}
+            <div className="max-w-2xl mx-auto bg-white p-6 rounded-xl shadow-xl border border-zinc-200 mb-8 space-y-4">
+              <div className="flex items-center justify-between flex-wrap gap-2 border-b border-zinc-200 pb-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 bg-yellow-500/20 text-yellow-800 rounded-full flex items-center justify-center font-black text-lg">
+                    {ownStudentProfile.name.charAt(0).toUpperCase()}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {ownStudentProfile.student_number && (
+                        <span className="bg-zinc-800 text-white font-mono text-xs px-2 py-0.5 rounded font-bold">
+                          {formatStudentNumber(ownStudentProfile.student_number)}
+                        </span>
+                      )}
+                      <h2 className="text-lg font-bold text-zinc-900">{ownStudentProfile.name}</h2>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 mt-1">
+                      <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${myClassBadge.style}`}>
+                        {myClassBadge.label}
+                      </span>
+                      {ownStudentProfile.has_glasses && (
+                        <span className="bg-blue-100 text-blue-800 text-xs px-2 py-0.5 rounded-full font-bold">
+                          👓 Sehhilfe
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <span className="text-xs font-black text-zinc-900 bg-yellow-500/30 px-2.5 py-1 rounded">
+                  Gesamt: {formatLessonUnits(myStats.totalMin)}
+                </span>
+              </div>
+
+              {/* B197 Schaltwagen-Nachweis falls Klasse B197 */}
+              {myIsB197 && (
+                <div className="bg-purple-50 border border-purple-200 rounded-lg p-3 text-xs space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-black text-purple-900 uppercase tracking-wide">
+                      B197 Schaltwagen-Nachweis
+                    </span>
+                    {mySchalterTargetMet && myStats.b197AbschlussfahrtDone && (
+                      <span className="bg-green-100 text-green-800 text-[10px] font-bold px-1.5 py-0.5 rounded">
+                        Vollständig ✅
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="bg-white p-2 rounded border border-purple-200 flex flex-col">
+                      <span className="text-[10px] font-bold text-zinc-500 uppercase">Schalter (min. 10×45m)</span>
+                      <span className={`font-black mt-0.5 ${mySchalterTargetMet ? "text-green-700" : "text-purple-900"}`}>
+                        {mySchalterUnits} / 10 Std. ({myStats.schalterTrainingMin} Min.){mySchalterTargetMet ? " ✅" : ""}
+                      </span>
+                    </div>
+                    <div className="bg-white p-2 rounded border border-purple-200 flex flex-col">
+                      <span className="text-[10px] font-bold text-zinc-500 uppercase">Test-/Abschlussfahrt (15m)</span>
+                      <span className={`font-black mt-0.5 ${myStats.b197AbschlussfahrtDone ? "text-green-700" : "text-amber-700"}`}>
+                        {myStats.b197AbschlussfahrtDone
+                          ? `Absolviert (${myStats.b197AbschlussfahrtMin} Min.) ✅`
+                          : myStats.b197AbschlussfahrtMin > 0
+                          ? `${myStats.b197AbschlussfahrtMin} / 15 Min.`
+                          : "Noch offen"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Geleistete Fahrstunden */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                <div className="bg-[#f7f5f0] p-2.5 rounded border border-zinc-200 flex flex-col">
+                  <span className="font-bold text-orange-600">Übung</span>
+                  <span className="font-semibold text-zinc-800 mt-0.5">{formatLessonUnits(myStats.uebungMin)}</span>
+                </div>
+                <div className="bg-[#f7f5f0] p-2.5 rounded border border-zinc-200 flex flex-col">
+                  <span className="font-bold text-green-600">Überland (5)</span>
+                  <span className="font-semibold text-zinc-800 mt-0.5">{formatLessonUnits(myStats.ueberlandMin)}</span>
+                </div>
+                <div className="bg-[#f7f5f0] p-2.5 rounded border border-zinc-200 flex flex-col">
+                  <span className="font-bold text-blue-600">Autobahn (4)</span>
+                  <span className="font-semibold text-zinc-800 mt-0.5">{formatLessonUnits(myStats.autobahnMin)}</span>
+                </div>
+                <div className="bg-[#f7f5f0] p-2.5 rounded border border-zinc-200 flex flex-col">
+                  <span className="font-bold text-yellow-600">Nacht (3)</span>
+                  <span className="font-semibold text-zinc-800 mt-0.5">{formatLessonUnits(myStats.nachtMin)}</span>
+                </div>
+              </div>
+
+              {/* Eigene Fristen & Meilensteine */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs bg-[#f7f5f0] p-3 rounded-lg border border-zinc-200">
+                <div>
+                  <span className="block text-[10px] font-bold text-zinc-500 uppercase">Theorie-Abschluss</span>
+                  <span className="font-bold text-zinc-900">{formatDateGerman(ownStudentProfile.theory_completion_date)}</span>
+                </div>
+                <div>
+                  <span className="block text-[10px] font-bold text-zinc-500 uppercase">Theorie bestanden</span>
+                  <span className="font-bold text-zinc-900">{formatDateGerman(ownStudentProfile.theory_passed_date)}</span>
+                </div>
+                <div>
+                  <span className="block text-[10px] font-bold text-red-600 uppercase">Zulassung Frist</span>
+                  <span className="font-bold text-zinc-900">{formatDateGerman(ownStudentProfile.license_application_expiry)}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Wochenkalender für Schüler (eigene Termine farbig + Details, fremde neutral "Belegt") */}
+            <div className="max-w-7xl mx-auto bg-white p-4 sm:p-6 rounded-xl shadow-xl border border-zinc-200 overflow-x-auto">
+              <div className="flex flex-col sm:flex-row justify-between items-center mb-6 gap-4">
+                <div className="flex items-center gap-3">
+                  <ListTodo className="text-yellow-600" size={24} />
+                  <h2 className="text-xl font-bold text-zinc-900">DEIN WOCHENPLAN</h2>
+                  <span className="bg-red-600 text-white text-xs font-bold px-3 py-1 rounded-full tracking-wider">
+                    KW {currentKW}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2 bg-[#f4f2ec] p-1.5 rounded-lg border border-zinc-300">
+                  <button onClick={() => setWeekOffset(weekOffset - 1)} className="p-2 hover:bg-zinc-200 rounded text-zinc-700 transition-colors flex items-center gap-1 text-xs font-bold">
+                    <ChevronLeft size={16} /> Vorherige
+                  </button>
+                  <button onClick={() => setWeekOffset(0)} className="px-3 py-1.5 bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-800 rounded text-xs font-bold transition-colors">
+                    Aktuelle Woche
+                  </button>
+                  <button onClick={() => setWeekOffset(weekOffset + 1)} className="p-2 hover:bg-zinc-200 rounded text-zinc-700 transition-colors flex items-center gap-1 text-xs font-bold">
+                    Nächste <ChevronRight size={16} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="min-w-[850px] flex">
+                {/* Zeitspalte */}
+                <div className="w-20 shrink-0 flex flex-col">
+                  <div className="h-[52px] mb-2 bg-[#f0ede6] border border-zinc-300 rounded flex items-center justify-center text-[10px] font-bold text-zinc-600 uppercase">
+                    Zeit
+                  </div>
+                  {timeSlots.map((slotObj, sIdx) => (
+                    <div
+                      key={sIdx}
+                      className={`flex items-center justify-center text-center border-r border-b ${
+                        slotObj.isFullHour
+                          ? "bg-[#f0ede6] border-zinc-300 text-zinc-900 font-black text-xs"
+                          : "bg-[#faf8f5] border-zinc-200 text-zinc-400 font-normal text-[10px]"
+                      }`}
+                      style={{ height: "34px" }}
+                    >
+                      {slotObj.time}
+                    </div>
+                  ))}
+                </div>
+
+                {/* 7 Wochentage */}
+                <div className="grid grid-cols-7 flex-1 gap-1">
+                  {weekDays.map((day, dIdx) => {
+                    const dateStr = formatDateString(day);
+                    const daySlots = studentCalendarSlots.filter((s) => s.date === dateStr);
+                    const isToday = formatDateString(new Date()) === dateStr;
+
+                    return (
+                      <div key={dIdx} className="flex flex-col">
+                        <div
+                          className={`text-center py-2 mb-2 rounded border flex flex-col justify-center gap-0.5 ${
+                            isToday ? "bg-yellow-500/20 border-yellow-500/60" : "bg-[#f0ede6] border-zinc-300"
+                          }`}
+                          style={{ minHeight: "52px" }}
+                        >
+                          <p className="text-[11px] font-bold text-zinc-500 uppercase leading-tight">
+                            {day.toLocaleDateString("de-DE", { weekday: "short" })}
+                          </p>
+                          <p className={`text-xs font-black leading-tight ${isToday ? "text-yellow-800" : "text-zinc-800"}`}>
+                            {day.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })}
+                          </p>
+                        </div>
+
+                        <div className="relative flex flex-col bg-[#faf8f5] border border-zinc-300 rounded">
+                          {timeSlots.map((slotObj, sIdx) => (
+                            <div
+                              key={sIdx}
+                              className={`w-full border-b ${
+                                slotObj.isFullHour
+                                  ? "border-zinc-300 bg-[#f4f2ec]"
+                                  : "border-zinc-200/80 bg-[#faf8f5]"
+                              }`}
+                              style={{ height: "34px" }}
+                            />
+                          ))}
+
+                          {daySlots.map((slot) => {
+                            const startMin = timeToMinutes(slot.start_time);
+                            const endMin = timeToMinutes(slot.end_time);
+                            const startOffsetMin = startMin - 7 * 60;
+                            const slotIndex = startOffsetMin / 15;
+                            const durationMin = Math.max(15, endMin - startMin);
+                            const slotSpan = durationMin / 15;
+                            const isCompact = durationMin <= 15;
+
+                            const topPx = slotIndex * 34;
+                            const heightPx = slotSpan * 34 - 2;
+
+                            // Fremder Termin -> komplett neutraler "Belegt"-Block ohne Namen/Details
+                            if (!slot.is_own) {
+                              return (
+                                <div
+                                  key={slot.id}
+                                  className="absolute left-1 right-1 px-2 py-1 rounded-lg z-10 bg-zinc-200/90 border border-zinc-300 text-zinc-600 flex items-center justify-center overflow-hidden"
+                                  style={{
+                                    top: `${topPx}px`,
+                                    height: `${heightPx}px`,
+                                  }}
+                                >
+                                  <span className="text-[10px] font-bold uppercase tracking-wider truncate">
+                                    Belegt ({formatTime(slot.start_time)}–{formatTime(slot.end_time)})
+                                  </span>
+                                </div>
+                              );
+                            }
+
+                            // Eigener Termin -> volle Details in gewohnter Farbcodierung
+                            const design = getCardDesign(slot.car, slot.drive_type, isCompact);
+                            const driveBadgeLabel =
+                              slot.drive_type === "Prüfung"
+                                ? "Prakt. Prüfung (55 Min.)"
+                                : slot.drive_type === "Abschlussfahrt B197"
+                                ? "B197 Testfahrt (15 Min.)"
+                                : slot.drive_type;
+
+                            if (isCompact) {
+                              return (
+                                <div
+                                  key={slot.id}
+                                  className={`absolute left-1 right-1 px-1.5 py-0.5 rounded z-20 flex items-center justify-between gap-1 ${design.borderStyle} ${design.bgStyle}`}
+                                  style={{
+                                    top: `${topPx}px`,
+                                    height: `${heightPx}px`,
+                                  }}
+                                >
+                                  <span className={`font-bold text-[9px] px-1 rounded shrink-0 ${design.timeTextBg}`}>
+                                    {formatTime(slot.start_time)} - {formatTime(slot.end_time)}
+                                  </span>
+                                  <span className="font-black text-[10px] truncate">
+                                    {driveBadgeLabel}
+                                  </span>
+                                </div>
+                              );
+                            }
+
+                            return (
+                              <div
+                                key={slot.id}
+                                className={`absolute left-1 right-1 p-2 rounded-lg z-20 overflow-hidden flex flex-col justify-between ${design.borderStyle} ${design.bgStyle}`}
+                                style={{
+                                  top: `${topPx}px`,
+                                  height: `${heightPx}px`,
+                                }}
+                              >
+                                <div>
+                                  <span className={`inline-block font-bold text-[10px] px-1.5 py-0.5 rounded mb-1 ${design.timeTextBg}`}>
+                                    {formatTime(slot.start_time)} - {formatTime(slot.end_time)}
+                                  </span>
+                                  <p className="font-black text-sm truncate tracking-tight">Deine Fahrstunde</p>
+                                  {slot.pickup_location && (
+                                    <div className="inline-flex items-center gap-1 bg-black/30 text-yellow-300 font-bold text-[10px] px-1.5 py-0.5 rounded mt-1 truncate">
+                                      <MapPin size={11} className="shrink-0 text-yellow-300" />
+                                      <span className="truncate">{slot.pickup_location}</span>
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-black/40 text-white font-bold">
+                                    {driveBadgeLabel}
+                                  </span>
+                                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-black/40 text-white font-bold">
+                                    🚗 {slot.car}{slot.license_plate ? ` (${slot.license_plate})` : ""}
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // ANSICHT 4: LEHRER-ANSICHT (Buzziol Fahrschule Verwaltung)
+  // =========================================================================
+  const selectedStudentObj = students.find((s) => String(s.id) === String(selectedStudent));
+  const allowedCarsForCreate = getAllowedCarsForClass(selectedStudentObj?.license_class);
+  const matchingVehiclesForCreate = getMatchingVehiclesForClass(selectedStudentObj?.license_class);
+  const createMinuteOptions = driveType === "Prüfung" ? minutes5 : minutes15;
+
+  const editStudentObj = students.find((s) => String(s.id) === String(editStudentId));
+  const allowedCarsForEdit = getAllowedCarsForClass(editStudentObj?.license_class);
+  const matchingVehiclesForEdit = getMatchingVehiclesForClass(editStudentObj?.license_class);
+  const editMinuteOptions = editDriveType === "Prüfung" ? minutes5 : minutes15;
+  const displayedStudents = getFilteredAndSortedStudents();
+  const activeStudentsCount = students.filter((s) => !Boolean(s.is_completed)).length;
+  const completedStudentsCount = students.filter((s) => Boolean(s.is_completed)).length;
 
   return (
     <div className="min-h-screen bg-[#f7f5f0] text-zinc-900 p-4 font-sans pb-20">
@@ -1394,7 +2020,6 @@ export default function Home() {
         </h2>
 
         <div className="space-y-3 mb-4">
-          {/* Vorname und Nachname getrennt */}
           <div className="grid grid-cols-2 gap-2">
             <input 
               type="text" placeholder="Vorname *"
@@ -1408,7 +2033,6 @@ export default function Home() {
             />
           </div>
 
-          {/* Führerscheinklasse */}
           <div>
             <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Führerscheinklasse</label>
             <select
@@ -1449,7 +2073,6 @@ export default function Home() {
             </span>
           </label>
 
-          {/* Straße und Hausnummer getrennt */}
           <div className="grid grid-cols-3 gap-2">
             <input 
               type="text" placeholder="Straße"
@@ -1556,10 +2179,9 @@ export default function Home() {
           </p>
         )}
 
-        {/* Liste aller Schüler mit Suchfeld, Status-Filter, Sortierung, Schülernummer, farblicher Klassen-Markierung, Profil- und Lösch-Button */}
+        {/* Schülerliste mit Suchfeld, Status-Filter, Sortierung und Einladungslink */}
         {students.length > 0 && (
           <div className="border-t border-zinc-200 pt-3 space-y-2.5">
-            {/* Suchfeld nach Schülernummer, Name, Klasse oder Ort */}
             <div className="relative">
               <Search className="absolute left-2.5 top-2 text-zinc-400" size={14} />
               <input
@@ -1581,7 +2203,6 @@ export default function Home() {
               )}
             </div>
 
-            {/* Status-Filter (Alle / Aktive / Abgeschlossene) */}
             <div className="grid grid-cols-3 gap-1 bg-[#f4f2ec] p-1 rounded-lg border border-zinc-200 text-[11px] font-bold">
               <button
                 type="button"
@@ -1618,7 +2239,6 @@ export default function Home() {
               </button>
             </div>
 
-            {/* Kopfzeile + Sortierung */}
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <p className="text-[11px] font-bold text-zinc-400 uppercase tracking-wide">
                 Treffer ({displayedStudents.length})
@@ -1657,6 +2277,7 @@ export default function Home() {
                   const badge = getLicenseClassBadge(student.license_class);
                   const relevantExpiry = getRelevantExpiryDate(student);
                   const isTheoryExpiry = Boolean(student.theory_passed_date);
+                  const isLinked = Boolean(student.user_id);
                   return (
                     <div key={student.id} className="flex justify-between items-center bg-[#f7f5f0] px-3 py-2 rounded-lg border border-zinc-200 text-sm gap-2">
                       <div className="space-y-0.5 min-w-0">
@@ -1672,6 +2293,7 @@ export default function Home() {
                           </span>
                           {student.has_glasses && <span className="bg-blue-100 text-blue-800 text-[10px] px-1.5 py-0.5 rounded font-bold" title="Sehhilfe erforderlich">👓 Brille</span>}
                           {student.is_completed && <span className="bg-green-100 text-green-800 text-[10px] px-1.5 py-0.5 rounded font-bold" title="Ausbildung abgeschlossen">✅ Fertig</span>}
+                          {isLinked && <span className="bg-emerald-100 text-emerald-800 text-[10px] px-1.5 py-0.5 rounded font-bold" title="Schüler-Login aktiv">🔑 Login aktiv</span>}
                         </div>
                         {relevantExpiry && (
                           <p className="text-[10px] text-zinc-500 font-semibold">
@@ -1683,6 +2305,23 @@ export default function Home() {
                         )}
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
+                        {!isLinked && (
+                          <button
+                            onClick={() => handleCopyInviteLink(student)}
+                            className="bg-zinc-200 hover:bg-zinc-300 text-zinc-800 px-2 py-1 rounded text-xs font-bold transition-colors flex items-center gap-1"
+                            title="Einmal-Einladungslink für Schüler-Login kopieren"
+                          >
+                            {copiedInviteId === student.id ? (
+                              <>
+                                <Check size={12} className="text-green-700" /> Kopiert
+                              </>
+                            ) : (
+                              <>
+                                <Link2 size={12} /> Link
+                              </>
+                            )}
+                          </button>
+                        )}
                         <button 
                           onClick={() => setViewingStudent(student)}
                           className="bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-900 px-2 py-1 rounded text-xs font-bold transition-colors flex items-center gap-1"
@@ -1916,7 +2555,6 @@ export default function Home() {
               
               const hasAnyExpiry = expiringLicenses.length > 0 || expiringPractical.length > 0 || expiringTheories.length > 0;
 
-              // Tagesarbeitszeit: Praktische Prüfung zählt als 55 Min. (auch wenn sie ein 60-Min.-Fenster im Raster belegt)
               const totalDayMinutes = dayAppointments.reduce(
                 (sum, apt) => sum + getAppointmentStatMinutes(apt),
                 0
@@ -2025,7 +2663,6 @@ export default function Home() {
                               </button>
                             </div>
 
-                            {/* Detail-Popout beim Darüberfahren */}
                             <div className="hidden group-hover:flex flex-col gap-0.5 absolute left-0 top-full mt-1 bg-zinc-900 text-white text-[10px] p-2 rounded-lg shadow-xl border border-zinc-700 z-40 min-w-[180px] pointer-events-none">
                               <span className="font-bold text-yellow-300">
                                 {formatTime(apt.start_time)} - {formatTime(apt.end_time)} · {apt.students?.name}
@@ -2122,6 +2759,7 @@ export default function Home() {
         const isB197 = (viewingStudent.license_class || "Klasse B") === "Klasse B197";
         const schalterUnits = (stats.schalterTrainingMin / 45).toFixed(1).replace(".0", "").replace(".", ",");
         const schalterTargetMet = stats.schalterTrainingMin >= 450;
+        const isLinked = Boolean(viewingStudent.user_id);
         return (
           <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
             <div className="bg-white max-w-lg w-full p-6 rounded-xl shadow-2xl border border-zinc-300 relative max-h-[90vh] overflow-y-auto">
@@ -2153,6 +2791,45 @@ export default function Home() {
                       <span className="bg-zinc-200 text-zinc-700 text-xs px-2 py-0.5 rounded-full font-bold">Aktive Ausbildung</span>
                     )}
                   </div>
+                </div>
+              </div>
+
+              {/* Schüler-Login & Einmal-Einladungslink */}
+              <div className="bg-white p-3 rounded-xl border border-zinc-200 mb-4 flex items-center justify-between gap-2 flex-wrap text-xs">
+                <div>
+                  <span className="block text-[10px] font-bold text-zinc-500 uppercase">Persönlicher Schüler-Zugang</span>
+                  {isLinked ? (
+                    <span className="font-bold text-emerald-700">🔑 Aktiviert (Schüler hat eigenen Login)</span>
+                  ) : (
+                    <span className="font-bold text-zinc-700">Noch nicht registriert (Einmal-Link bereit)</span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {!isLinked && (
+                    <button
+                      type="button"
+                      onClick={() => handleCopyInviteLink(viewingStudent)}
+                      className="bg-zinc-800 hover:bg-zinc-700 text-white font-bold px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1"
+                    >
+                      {copiedInviteId === viewingStudent.id ? (
+                        <>
+                          <Check size={13} className="text-green-400" /> Link kopiert
+                        </>
+                      ) : (
+                        <>
+                          <Link2 size={13} /> Einladungslink kopieren
+                        </>
+                      )}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleRegenerateInvite(viewingStudent)}
+                    className="bg-zinc-200 hover:bg-zinc-300 text-zinc-800 font-bold px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1"
+                    title="Neuen Einmal-Link erzeugen"
+                  >
+                    <RefreshCw size={12} /> Neuer Link
+                  </button>
                 </div>
               </div>
 
@@ -2198,7 +2875,6 @@ export default function Home() {
                     </span>
                   </div>
 
-                  {/* Separate Schaltwagen-Pflichtübersicht für Klasse B197 */}
                   {isB197 && (
                     <div className="bg-purple-50 border border-purple-200 rounded-lg p-2.5 mb-2 text-xs space-y-1.5">
                       <div className="flex items-center justify-between">
