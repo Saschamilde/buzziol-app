@@ -222,7 +222,7 @@ export default function Home() {
     return maxExisting + 1;
   };
 
-  // Rolle & zugehörige Daten laden
+  // Rolle & zugehörige Daten laden (inkl. automatischem Einlösen eines offenen Invite-Tokens)
   const loadSessionContext = async (activeSession: any) => {
     if (!activeSession?.user?.id) {
       setUserRole(null);
@@ -247,6 +247,22 @@ export default function Home() {
     if (detectedRole === "teacher") {
       await fetchTeacherData();
     } else {
+      const meta = activeSession.user.user_metadata || {};
+      const tokenToClaim =
+        meta.invite_token ||
+        (typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("invite")
+          : null);
+
+      if (tokenToClaim) {
+        await supabase.rpc("claim_student_invite", {
+          p_token: tokenToClaim,
+          p_full_name: meta.full_name || null,
+          p_birth_date: meta.birth_date || null,
+          p_login_id: meta.login_name || null,
+        });
+      }
+
       await fetchStudentData(activeSession.user.id);
     }
 
