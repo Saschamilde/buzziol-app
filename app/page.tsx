@@ -69,6 +69,14 @@ export default function Home() {
   const [appointments, setAppointments] = useState<any[]>([]);
   const [vehicles, setVehicles] = useState<any[]>([]);
 
+  // Neue Maske: Einmallink für Schüler erstellen
+  const [inviteFirstNameInput, setInviteFirstNameInput] = useState("");
+  const [inviteLastNameInput, setInviteLastNameInput] = useState("");
+  const [inviteCreateStatus, setInviteCreateStatus] = useState("");
+  const [generatedInviteUrl, setGeneratedInviteUrl] = useState("");
+  const [generatedInviteLabel, setGeneratedInviteLabel] = useState("");
+  const [generatedLinkCopied, setGeneratedLinkCopied] = useState(false);
+
   // Daten für Schüler-Ansicht (nur eigenes Profil + anonymisierte Kalender-Slots)
   const [ownStudentProfile, setOwnStudentProfile] = useState<any>(null);
   const [studentCalendarSlots, setStudentCalendarSlots] = useState<any[]>([]);
@@ -164,6 +172,15 @@ export default function Home() {
   const [weekOffset, setWeekOffset] = useState(0);
   const [mounted, setMounted] = useState(false);
 
+  // Nächste freie Schülernummer berechnen (höchste vergebene Nummer + 1, mindestens 1)
+  const getNextStudentNumber = () => {
+    const maxExisting = students.reduce((max, s) => {
+      const n = Number(s.student_number);
+      return !isNaN(n) && n > max ? n : max;
+    }, 0);
+    return maxExisting + 1;
+  };
+
   // Rolle & zugehörige Daten laden
   const loadSessionContext = async (activeSession: any) => {
     if (!activeSession?.user?.id) {
@@ -231,6 +248,64 @@ export default function Home() {
 
     return () => subscription.unsubscribe();
   }, []);
+
+  // Einmallink in eigener Maske erstellen (mit automatischer nächster Schülernummer, Vorname & Nachname)
+  const handleCreateStudentInviteLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setInviteCreateStatus("");
+
+    if (!inviteFirstNameInput.trim() || !inviteLastNameInput.trim()) {
+      setInviteCreateStatus("Bitte Vorname und Nachname eingeben!");
+      return;
+    }
+
+    setInviteCreateStatus("Einmallink wird erstellt...");
+    const nextNumber = getNextStudentNumber();
+    const combinedName = `${inviteFirstNameInput.trim()} ${inviteLastNameInput.trim()}`;
+
+    const { data: insertedRows, error } = await supabase
+      .from("students")
+      .insert([
+        {
+          student_number: nextNumber,
+          name: combinedName,
+          license_class: "Klasse B",
+        },
+      ])
+      .select()
+      .single();
+
+    if (error || !insertedRows) {
+      setInviteCreateStatus("Fehler: " + (error?.message || "Unbekannter Fehler"));
+      return;
+    }
+
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    const fullLink = `${origin}/?invite=${insertedRows.invite_token}`;
+
+    setGeneratedInviteUrl(fullLink);
+    setGeneratedInviteLabel(
+      `${formatStudentNumber(insertedRows.student_number)} · ${insertedRows.name}`
+    );
+    setGeneratedLinkCopied(false);
+    setInviteFirstNameInput("");
+    setInviteLastNameInput("");
+    setInviteCreateStatus("Einmallink erfolgreich erstellt! ✅");
+    await fetchTeacherData();
+    setTimeout(() => setInviteCreateStatus(""), 3500);
+  };
+
+  // Den frisch erzeugten Einmallink kopieren
+  const handleCopyGeneratedInviteUrl = async () => {
+    if (!generatedInviteUrl) return;
+    try {
+      await navigator.clipboard.writeText(generatedInviteUrl);
+      setGeneratedLinkCopied(true);
+      setTimeout(() => setGeneratedLinkCopied(false), 3000);
+    } catch {
+      window.prompt("Einmallink kopieren:", generatedInviteUrl);
+    }
+  };
 
   // Bearbeitungsmodus für eigene Schüler-Daten öffnen
   const startEditingOwnProfile = () => {
@@ -856,6 +931,7 @@ export default function Home() {
     }
     setStudentStatus("Wird gespeichert...");
     
+    const nextNumber = getNextStudentNumber();
     const combinedName = `${newFirstName.trim()} ${newLastName.trim()}`;
     const combinedStreet = [newStreetName.trim(), newHouseNumber.trim()].filter(Boolean).join(" ");
     const theoryExpiryCalculated = calculateTheoryExpiry(newTheoryCompletion);
@@ -864,6 +940,7 @@ export default function Home() {
     const { data: insertedStudents, error } = await supabase
       .from("students")
       .insert([{ 
+        student_number: nextNumber,
         name: combinedName,
         license_class: newLicenseClass || "Klasse B",
         street: combinedStreet || null,
@@ -1772,7 +1849,6 @@ export default function Home() {
                       </span>
                     </label>
 
-                    {/* Wichtige Ausbildungs-Daten zum Selbsteintragen */}
                     <div className="bg-white p-3 rounded-lg border border-zinc-300 space-y-2">
                       <span className="block text-[10px] font-black text-zinc-700 uppercase tracking-wide">
                         Wichtige Daten (bitte eintragen, sobald erledigt)
@@ -1923,7 +1999,7 @@ export default function Home() {
               </div>
             </div>
 
-            {/* Wochenkalender für Schüler (eigene Termine farbig + Details, fremde neutral "Belegt") */}
+            {/* Wochenkalender für Schüler */}
             <div className="max-w-7xl mx-auto bg-white p-4 sm:p-6 rounded-xl shadow-xl border border-zinc-200 overflow-x-auto">
               <div className="flex flex-col sm:flex-row justify-between items-center mb-6 gap-4">
                 <div className="flex items-center gap-3">
@@ -2122,6 +2198,7 @@ export default function Home() {
   const displayedStudents = getFilteredAndSortedStudents();
   const activeStudentsCount = students.filter((s) => !Boolean(s.is_completed)).length;
   const completedStudentsCount = students.filter((s) => Boolean(s.is_completed)).length;
+  const nextFreeStudentNumber = getNextStudentNumber();
 
   return (
     <div className="min-h-screen bg-[#f7f5f0] text-zinc-900 p-4 font-sans pb-20">
@@ -2317,6 +2394,98 @@ export default function Home() {
             </p>
           )}
         </div>
+      </div>
+
+      {/* EIGENE MASKE: EINMALLINK FÜR SCHÜLER ERSTELLEN */}
+      <div className="max-w-md mx-auto bg-white p-6 rounded-xl shadow-xl border border-zinc-200 mb-8">
+        <h2 className="text-sm font-bold mb-4 text-zinc-800 flex items-center gap-2">
+          <Link2 className="text-yellow-600" size={18} />
+          EINMALLINK FÜR SCHÜLER ERSTELLEN
+        </h2>
+
+        <form onSubmit={handleCreateStudentInviteLink} className="space-y-3">
+          <div>
+            <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">
+              Schülernummer (automatisch vergeben)
+            </label>
+            <input
+              type="text"
+              readOnly
+              value={formatStudentNumber(nextFreeStudentNumber)}
+              className="w-full bg-[#f0ede6] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-900 font-mono font-black text-sm cursor-not-allowed"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Vorname *</label>
+              <input
+                type="text"
+                required
+                placeholder="Vorname"
+                className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm font-bold focus:outline-none focus:border-yellow-600"
+                value={inviteFirstNameInput}
+                onChange={(e) => setInviteFirstNameInput(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Nachname *</label>
+              <input
+                type="text"
+                required
+                placeholder="Nachname"
+                className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm font-bold focus:outline-none focus:border-yellow-600"
+                value={inviteLastNameInput}
+                onChange={(e) => setInviteLastNameInput(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            className="w-full bg-yellow-500 hover:bg-yellow-400 text-zinc-950 font-bold py-2.5 px-4 rounded-lg transition-all active:scale-95 shadow-md text-sm"
+          >
+            EINMALLINK ERSTELLEN
+          </button>
+        </form>
+
+        {inviteCreateStatus && (
+          <p className={`text-xs font-semibold mt-3 text-center ${inviteCreateStatus.includes("Fehler") || inviteCreateStatus.includes("Bitte") ? "text-red-600" : "text-green-600"}`}>
+            {inviteCreateStatus}
+          </p>
+        )}
+
+        {generatedInviteUrl && (
+          <div className="mt-4 bg-[#f7f5f0] border border-zinc-300 rounded-lg p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-black text-zinc-600 uppercase">
+                Fertiger Einmallink ({generatedInviteLabel})
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyGeneratedInviteUrl}
+                className="bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-bold px-2.5 py-1 rounded inline-flex items-center gap-1"
+              >
+                {generatedLinkCopied ? (
+                  <>
+                    <Check size={12} className="text-green-400" /> Kopiert
+                  </>
+                ) : (
+                  <>
+                    <Link2 size={12} /> Kopieren
+                  </>
+                )}
+              </button>
+            </div>
+            <input
+              type="text"
+              readOnly
+              value={generatedInviteUrl}
+              onClick={(e) => (e.target as HTMLInputElement).select()}
+              className="w-full bg-white border border-zinc-300 rounded py-1.5 px-2 text-[11px] font-mono text-zinc-700"
+            />
+          </div>
+        )}
       </div>
 
       {/* ERWEITERTE SCHÜLER-VERWALTUNG & PROFIL */}
@@ -3173,7 +3342,7 @@ export default function Home() {
                   <p className="font-semibold text-zinc-800 flex items-center gap-1"><Building2 size={13}/> {viewingStudent.school_or_workplace || "Nicht angegeben"}</p>
                 </div>
 
-                {/* Fahrstunden-Übersicht (45-Minuten-Einheiten) + Übungsstunden-Schnitt (Abgeschlossene) */}
+                {/* Fahrstunden-Übersicht */}
                 <div className="border-t border-zinc-200 pt-3">
                   <div className="flex justify-between items-center mb-2 gap-2 flex-wrap">
                     <span className="block text-[10px] font-bold text-zinc-600 uppercase">Fahrstunden-Übersicht (à 45 Min.)</span>
@@ -3269,7 +3438,7 @@ export default function Home() {
                   )}
                 </div>
 
-                {/* Zeitlicher Rahmen (in Monaten) + Durchschnitt */}
+                {/* Zeitlicher Rahmen */}
                 <div className="border-t border-zinc-200 pt-3">
                   <div className="flex justify-between items-center mb-2 gap-2 flex-wrap">
                     <span className="block text-[10px] font-bold text-zinc-600 uppercase flex items-center gap-1">
