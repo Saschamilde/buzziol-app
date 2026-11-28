@@ -11,6 +11,14 @@ const supabase = createClient(supabaseUrl, supabaseKey);
 
 const LICENSE_CLASSES = ["Klasse B", "Klasse B197", "Klasse 78"] as const;
 
+// Hilfsfunktion: Erlaubte Fahrzeuge je nach Führerscheinklasse
+const getAllowedCarsForClass = (licenseClass?: string): ("Automatik" | "Schalter")[] => {
+  const cls = licenseClass || "Klasse B";
+  if (cls === "Klasse B") return ["Schalter"];
+  if (cls === "Klasse 78") return ["Automatik"];
+  return ["Automatik", "Schalter"];
+};
+
 export default function Home() {
   // Authentifizierung (Login-Schutz)
   const [session, setSession] = useState<any>(null);
@@ -52,7 +60,7 @@ export default function Home() {
   const [endHour, setEndHour] = useState("09");
   const [endMinute, setEndMinute] = useState("00");
   const [driveType, setDriveType] = useState("Übungsfahrt");
-  const [car, setCar] = useState("Automatik");
+  const [car, setCar] = useState<"Automatik" | "Schalter">("Schalter");
   const [pickupLocation, setPickupLocation] = useState("Fahrschule");
   const [status, setStatus] = useState("");
 
@@ -65,7 +73,7 @@ export default function Home() {
   const [editEndHour, setEditEndHour] = useState("09");
   const [editEndMinute, setEditEndMinute] = useState("00");
   const [editDriveType, setEditDriveType] = useState("Übungsfahrt");
-  const [editCar, setEditCar] = useState("Automatik");
+  const [editCar, setEditCar] = useState<"Automatik" | "Schalter">("Schalter");
   const [editPickupLocation, setEditPickupLocation] = useState("Fahrschule");
 
   // Zustand für das Schüler-Profil-Modal
@@ -105,6 +113,28 @@ export default function Home() {
 
     return () => subscription.unsubscribe();
   }, []);
+
+  // Fahrzeug automatisch an die Führerscheinklasse des ausgewählten Schülers anpassen
+  const handleSelectStudentForAppointment = (studentId: string) => {
+    setSelectedStudent(studentId);
+    if (!studentId) return;
+    const student = students.find((s) => String(s.id) === String(studentId));
+    if (!student) return;
+    const allowed = getAllowedCarsForClass(student.license_class);
+    if (!allowed.includes(car)) {
+      setCar(allowed[0]);
+    }
+  };
+
+  const handleSelectEditStudentForAppointment = (studentId: string) => {
+    setEditStudentId(studentId);
+    const student = students.find((s) => String(s.id) === String(studentId));
+    if (!student) return;
+    const allowed = getAllowedCarsForClass(student.license_class);
+    if (!allowed.includes(editCar)) {
+      setEditCar(allowed[0]);
+    }
+  };
 
   // Login ausführen
   const handleLogin = async (e: React.FormEvent) => {
@@ -348,11 +378,19 @@ export default function Home() {
     }
   };
 
-  // 6. Termin speichern
+  // 6. Termin speichern (inkl. Fahrzeug-Prüfung zur Führerscheinklasse)
   const handleSave = async () => {
     if (!selectedStudent || !date) {
       setStatus("Bitte Schüler und Datum ausfüllen!");
       return;
+    }
+
+    const student = students.find((s) => String(s.id) === String(selectedStudent));
+    const allowedCars = getAllowedCarsForClass(student?.license_class);
+    const finalCar = allowedCars.includes(car) ? car : allowedCars[0];
+
+    if (!allowedCars.includes(car)) {
+      setCar(finalCar);
     }
 
     const startTime = `${startHour}:${startMinute}`;
@@ -366,7 +404,7 @@ export default function Home() {
         start_time: startTime, 
         end_time: endTime,
         drive_type: driveType,
-        car: car,
+        car: finalCar,
         pickup_location: pickupLocation
       }
     ]);
@@ -408,13 +446,20 @@ export default function Home() {
     setEditEndHour(eH);
     setEditEndMinute(eM);
     setEditDriveType(apt.drive_type || "Übungsfahrt");
-    setEditCar(apt.car || "Automatik");
+    const student = students.find((s) => String(s.id) === String(apt.student_id)) || apt.students;
+    const allowed = getAllowedCarsForClass(student?.license_class);
+    const initialCar: "Automatik" | "Schalter" = apt.car === "Schalter" ? "Schalter" : "Automatik";
+    setEditCar(allowed.includes(initialCar) ? initialCar : allowed[0]);
     setEditPickupLocation(apt.pickup_location || "Fahrschule");
   };
 
-  // 9. Termin aktualisieren
+  // 9. Termin aktualisieren (inkl. Fahrzeug-Prüfung zur Führerscheinklasse)
   const handleUpdate = async () => {
     if (!editingApt) return;
+
+    const student = students.find((s) => String(s.id) === String(editStudentId));
+    const allowedCars = getAllowedCarsForClass(student?.license_class);
+    const finalCar = allowedCars.includes(editCar) ? editCar : allowedCars[0];
 
     const startTime = `${editStartHour}:${editStartMinute}`;
     const endTime = `${editEndHour}:${editEndMinute}`;
@@ -427,7 +472,7 @@ export default function Home() {
         start_time: startTime,
         end_time: endTime,
         drive_type: editDriveType,
-        car: editCar,
+        car: finalCar,
         pickup_location: editPickupLocation,
       })
       .eq("id", editingApt.id);
@@ -657,6 +702,12 @@ export default function Home() {
     return { borderStyle, bgStyle, timeTextBg };
   };
 
+  const selectedStudentObj = students.find((s) => String(s.id) === String(selectedStudent));
+  const allowedCarsForCreate = getAllowedCarsForClass(selectedStudentObj?.license_class);
+
+  const editStudentObj = students.find((s) => String(s.id) === String(editStudentId));
+  const allowedCarsForEdit = getAllowedCarsForClass(editStudentObj?.license_class);
+
   // Ladebildschirm während Session-Check
   if (authLoading) {
     return (
@@ -752,27 +803,41 @@ export default function Home() {
               <select 
                 className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-10 text-zinc-800 appearance-none focus:outline-none focus:border-yellow-600"
                 value={selectedStudent}
-                onChange={(e) => setSelectedStudent(e.target.value)}
+                onChange={(e) => handleSelectStudentForAppointment(e.target.value)}
               >
                 <option value="">-- Bitte wählen --</option>
                 {students.map((student) => (
-                  <option key={student.id} value={student.id}>{student.name}</option>
+                  <option key={student.id} value={student.id}>
+                    {student.name} ({student.license_class || "Klasse B"})
+                  </option>
                 ))}
               </select>
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wide">Fahrzeug</label>
+            <div className="flex justify-between items-center mb-2">
+              <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wide">Fahrzeug</label>
+              {selectedStudentObj && (
+                <span className="text-[10px] font-bold text-zinc-500">
+                  {selectedStudentObj.license_class || "Klasse B"}:{" "}
+                  {allowedCarsForCreate.length === 2
+                    ? "Automatik & Schalter"
+                    : `nur ${allowedCarsForCreate[0]}`}
+                </span>
+              )}
+            </div>
             <div className="relative">
               <KeyRound className="absolute left-3 top-3 text-zinc-400" size={18} />
               <select 
-                className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-10 text-zinc-800 appearance-none focus:outline-none focus:border-yellow-600"
-                value={car}
-                onChange={(e) => setCar(e.target.value)}
+                className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-10 text-zinc-800 appearance-none focus:outline-none focus:border-yellow-600 disabled:opacity-70"
+                value={allowedCarsForCreate.includes(car) ? car : allowedCarsForCreate[0]}
+                disabled={Boolean(selectedStudentObj && allowedCarsForCreate.length === 1)}
+                onChange={(e) => setCar(e.target.value as "Automatik" | "Schalter")}
               >
-                <option value="Automatik">Automatik</option>
-                <option value="Schalter">Schalter</option>
+                {allowedCarsForCreate.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
               </select>
             </div>
           </div>
@@ -1776,23 +1841,36 @@ export default function Home() {
                 <select 
                   className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm focus:outline-none focus:border-yellow-600"
                   value={editStudentId}
-                  onChange={(e) => setEditStudentId(e.target.value)}
+                  onChange={(e) => handleSelectEditStudentForAppointment(e.target.value)}
                 >
                   {students.map((student) => (
-                    <option key={student.id} value={student.id}>{student.name}</option>
+                    <option key={student.id} value={student.id}>
+                      {student.name} ({student.license_class || "Klasse B"})
+                    </option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase tracking-wide">Fahrzeug</label>
+                <div className="flex justify-between items-center mb-1">
+                  <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wide">Fahrzeug</label>
+                  {editStudentObj && (
+                    <span className="text-[10px] font-bold text-zinc-500">
+                      {allowedCarsForEdit.length === 2
+                        ? "Automatik & Schalter"
+                        : `nur ${allowedCarsForEdit[0]}`}
+                    </span>
+                  )}
+                </div>
                 <select 
-                  className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm focus:outline-none focus:border-yellow-600"
-                  value={editCar}
-                  onChange={(e) => setEditCar(e.target.value)}
+                  className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm focus:outline-none focus:border-yellow-600 disabled:opacity-70"
+                  value={allowedCarsForEdit.includes(editCar) ? editCar : allowedCarsForEdit[0]}
+                  disabled={Boolean(editStudentObj && allowedCarsForEdit.length === 1)}
+                  onChange={(e) => setEditCar(e.target.value as "Automatik" | "Schalter")}
                 >
-                  <option value="Automatik">Automatik</option>
-                  <option value="Schalter">Schalter</option>
+                  {allowedCarsForEdit.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
                 </select>
               </div>
 
