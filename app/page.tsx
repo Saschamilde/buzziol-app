@@ -2,7 +2,37 @@
 
 import { useState, useEffect } from "react";
 import { createClient } from "@supabase/supabase-js";
-import { User, Clock, CalendarDays, Calendar as CalendarIcon, ListTodo, Car, UserPlus, Trash2, KeyRound, ChevronLeft, ChevronRight, MapPin, Pencil, X, Eye, Phone, Mail, MapPinned, Building2, Calendar, FileText, AlertTriangle, CheckCircle, Lock, LogOut, Fuel, ArrowUpDown, Search, Link2, Check, RefreshCw } from "lucide-react";
+import {
+  User,
+  Clock,
+  CalendarDays,
+  Calendar as CalendarIcon,
+  ListTodo,
+  Car,
+  UserPlus,
+  Trash2,
+  KeyRound,
+  ChevronLeft,
+  ChevronRight,
+  MapPin,
+  Pencil,
+  X,
+  Eye,
+  Phone,
+  Mail,
+  MapPinned,
+  Building2,
+  AlertTriangle,
+  CheckCircle,
+  Lock,
+  LogOut,
+  Fuel,
+  ArrowUpDown,
+  Search,
+  Link2,
+  Check,
+  RefreshCw,
+} from "lucide-react";
 
 // 1. Supabase Verbindung
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
@@ -85,6 +115,7 @@ export default function Home() {
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState("");
+  const [studentLinkError, setStudentLinkError] = useState("");
 
   // Einladungslink-Zustände (2-stufige Schüler-Registrierung ohne Mail-Bestätigung)
   const [inviteToken, setInviteToken] = useState<string>("");
@@ -152,7 +183,7 @@ export default function Home() {
   const [newTransmission, setNewTransmission] = useState<string>("Schalter");
   const [newLicensePlate, setNewLicensePlate] = useState("");
   const [vehicleStatus, setVehicleStatus] = useState("");
-  
+
   // Zustände für neuen Schüler anlegen (aufgeteilt in Vor-/Nachname und Straße/Hausnummer)
   const [newFirstName, setNewFirstName] = useState("");
   const [newLastName, setNewLastName] = useState("");
@@ -224,6 +255,8 @@ export default function Home() {
 
   // Rolle & zugehörige Daten laden (inkl. automatischem Einlösen eines offenen Invite-Tokens)
   const loadSessionContext = async (activeSession: any) => {
+    setStudentLinkError("");
+
     if (!activeSession?.user?.id) {
       setUserRole(null);
       setStudents([]);
@@ -248,19 +281,25 @@ export default function Home() {
       await fetchTeacherData();
     } else {
       const meta = activeSession.user.user_metadata || {};
-      const tokenToClaim =
-        meta.invite_token ||
-        (typeof window !== "undefined"
+      const urlToken =
+        typeof window !== "undefined"
           ? new URLSearchParams(window.location.search).get("invite")
-          : null);
+          : null;
+      const tokenToClaim = urlToken || inviteToken || meta.invite_token || null;
 
       if (tokenToClaim) {
-        await supabase.rpc("claim_student_invite", {
+        const { error: rpcErr } = await supabase.rpc("claim_student_invite", {
           p_token: tokenToClaim,
-          p_full_name: meta.full_name || null,
-          p_birth_date: meta.birth_date || null,
-          p_login_id: meta.login_name || null,
+          p_full_name:
+            regFirstName && regLastName
+              ? `${regFirstName.trim()} ${regLastName.trim()}`
+              : meta.full_name || null,
+          p_birth_date: regBirthDate || meta.birth_date || null,
+          p_login_id: computedLoginName || meta.login_name || null,
         });
+        if (rpcErr) {
+          setStudentLinkError(`Verknüpfungsfehler: ${rpcErr.message}`);
+        }
       }
 
       await fetchStudentData(activeSession.user.id);
@@ -309,7 +348,9 @@ export default function Home() {
       loadSessionContext(session);
     });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
       setSession(session);
       loadSessionContext(session);
     });
@@ -317,7 +358,7 @@ export default function Home() {
     return () => subscription.unsubscribe();
   }, []);
 
-  // Einmallink in eigener Maske erstellen (mit automatischer nächster Schülernummer, Vorname, Nachname, Geburtsdatum & Klasse)
+  // Einmallink in eigener Maske erstellen
   const handleCreateStudentInviteLink = async (e: React.FormEvent) => {
     e.preventDefault();
     setInviteCreateStatus("");
@@ -563,7 +604,11 @@ export default function Home() {
 
   // Neuen Einmal-Einladungslink für einen Schüler erzeugen
   const handleRegenerateInvite = async (student: any) => {
-    if (!window.confirm(`Neuen Einmal-Link für "${student.name}" erstellen? (Der bisherige Zugang wird dabei getrennt)`)) {
+    if (
+      !window.confirm(
+        `Neuen Einmal-Link für "${student.name}" erstellen? (Der bisherige Zugang wird dabei getrennt)`
+      )
+    ) {
       return;
     }
     const newToken = crypto.randomUUID();
@@ -704,7 +749,8 @@ export default function Home() {
     const matching = getMatchingVehiclesForClass(student.license_class);
 
     if (matching.length > 0) {
-      const preferSchalter = driveType === "Abschlussfahrt B197" ? matching.find((v) => v.transmission === "Schalter") : null;
+      const preferSchalter =
+        driveType === "Abschlussfahrt B197" ? matching.find((v) => v.transmission === "Schalter") : null;
       const stillValid = matching.find((v) => String(v.id) === String(selectedVehicleId));
       const chosen = preferSchalter || stillValid || matching[0];
       setSelectedVehicleId(chosen.id);
@@ -735,7 +781,10 @@ export default function Home() {
     const matching = getMatchingVehiclesForClass(student.license_class);
 
     if (matching.length > 0) {
-      const preferSchalter = editDriveType === "Abschlussfahrt B197" ? matching.find((v) => v.transmission === "Schalter") : null;
+      const preferSchalter =
+        editDriveType === "Abschlussfahrt B197"
+          ? matching.find((v) => v.transmission === "Schalter")
+          : null;
       const stillValid = matching.find((v) => String(v.id) === String(editVehicleId));
       const chosen = preferSchalter || stillValid || matching[0];
       setEditVehicleId(chosen.id);
@@ -846,8 +895,8 @@ export default function Home() {
 
   const formatDateString = (date: Date) => {
     const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, '0');
-    const d = String(date.getDate()).padStart(2, '0');
+    const m = String(date.getMonth() + 1).padStart(2, "0");
+    const d = String(date.getDate()).padStart(2, "0");
     return `${y}-${m}-${d}`;
   };
 
@@ -891,13 +940,13 @@ export default function Home() {
       if (!rawQuery) return true;
 
       const formattedNum = formatStudentNumber(s.student_number).toLowerCase();
-      const plainNum = s.student_number !== null && s.student_number !== undefined ? String(s.student_number) : "";
+      const plainNum =
+        s.student_number !== null && s.student_number !== undefined ? String(s.student_number) : "";
       const nameMatch = String(s.name || "").toLowerCase().includes(rawQuery);
       const classMatch = String(s.license_class || "").toLowerCase().includes(rawQuery);
       const cityMatch = String(s.city || "").toLowerCase().includes(rawQuery);
       const numMatch =
-        formattedNum.includes(rawQuery) ||
-        (numericQuery !== "" && plainNum === numericQuery);
+        formattedNum.includes(rawQuery) || (numericQuery !== "" && plainNum === numericQuery);
 
       return nameMatch || classMatch || cityMatch || numMatch;
     });
@@ -929,7 +978,7 @@ export default function Home() {
       const expA = getRelevantExpiryDate(a);
       const expB = getRelevantExpiryDate(b);
       if (!expA && !expB) {
-        return ((a.student_number ?? 999999) - (b.student_number ?? 999999));
+        return (a.student_number ?? 999999) - (b.student_number ?? 999999);
       }
       if (!expA) return 1;
       if (!expB) return -1;
@@ -953,7 +1002,7 @@ export default function Home() {
       .select("*, students(*)")
       .order("date", { ascending: true })
       .order("start_time", { ascending: true });
-    
+
     if (aptData) setAppointments(aptData);
 
     const { data: vehicleData } = await supabase
@@ -1044,7 +1093,7 @@ export default function Home() {
       return;
     }
     setStudentStatus("Wird gespeichert...");
-    
+
     const nextNumber = getNextStudentNumber();
     const combinedName = `${newFirstName.trim()} ${newLastName.trim()}`;
     const combinedStreet = [newStreetName.trim(), newHouseNumber.trim()].filter(Boolean).join(" ");
@@ -1053,28 +1102,30 @@ export default function Home() {
 
     const { data: insertedStudents, error } = await supabase
       .from("students")
-      .insert([{ 
-        student_number: nextNumber,
-        name: combinedName,
-        license_class: newLicenseClass || "Klasse B",
-        street: combinedStreet || null,
-        postal_code: newPostalCode.trim() || null,
-        city: newCity.trim() || null,
-        school_or_workplace: newSchoolWork.trim() || null,
-        phone: newPhone.trim() || null,
-        email: newEmail.trim() || null,
-        birth_date: newBirthDate || null,
-        has_glasses: newHasGlasses,
-        is_completed: newIsCompleted,
-        citizen_office_date: newCitizenOfficeDate || null,
-        theory_completion_date: newTheoryCompletion || null,
-        theory_exam_expiry: theoryExpiryCalculated || null,
-        theory_passed_date: newTheoryPassedDate || null,
-        practical_passed_date: newPracticalPassedDate || null,
-        practical_exam_expiry: practicalExpiryCalculated || null,
-        license_application_expiry: newLicenseExpiry || null,
-        notes: newNotes.trim() || null
-      }])
+      .insert([
+        {
+          student_number: nextNumber,
+          name: combinedName,
+          license_class: newLicenseClass || "Klasse B",
+          street: combinedStreet || null,
+          postal_code: newPostalCode.trim() || null,
+          city: newCity.trim() || null,
+          school_or_workplace: newSchoolWork.trim() || null,
+          phone: newPhone.trim() || null,
+          email: newEmail.trim() || null,
+          birth_date: newBirthDate || null,
+          has_glasses: newHasGlasses,
+          is_completed: newIsCompleted,
+          citizen_office_date: newCitizenOfficeDate || null,
+          theory_completion_date: newTheoryCompletion || null,
+          theory_exam_expiry: theoryExpiryCalculated || null,
+          theory_passed_date: newTheoryPassedDate || null,
+          practical_passed_date: newPracticalPassedDate || null,
+          practical_exam_expiry: practicalExpiryCalculated || null,
+          license_application_expiry: newLicenseExpiry || null,
+          notes: newNotes.trim() || null,
+        },
+      ])
       .select();
 
     if (error) {
@@ -1158,11 +1209,16 @@ export default function Home() {
 
   // Schüler löschen
   const handleDeleteStudent = async (studentId: string, studentName: string) => {
-    if (!window.confirm(`Schüler "${studentName}" wirklich löschen? (Dabei werden auch alle zugehörigen Termine entfernt)`)) return;
+    if (
+      !window.confirm(
+        `Schüler "${studentName}" wirklich löschen? (Dabei werden auch alle zugehörigen Termine entfernt)`
+      )
+    )
+      return;
 
     await supabase.from("availabilities").delete().eq("student_id", studentId);
     const { error } = await supabase.from("students").delete().eq("id", studentId);
-    
+
     if (error) {
       alert("Fehler beim Löschen des Schülers: " + error.message);
     } else {
@@ -1199,17 +1255,17 @@ export default function Home() {
 
     setStatus("Wird gespeichert...");
     const { error } = await supabase.from("availabilities").insert([
-      { 
-        student_id: selectedStudent, 
+      {
+        student_id: selectedStudent,
         date: date,
-        start_time: startTime, 
+        start_time: startTime,
         end_time: endTime,
         drive_type: driveType,
         car: finalCar,
         vehicle_id: chosenVehicle ? chosenVehicle.id : null,
         license_plate: chosenVehicle ? chosenVehicle.license_plate : null,
-        pickup_location: pickupLocation
-      }
+        pickup_location: pickupLocation,
+      },
     ]);
 
     if (error) {
@@ -1229,7 +1285,7 @@ export default function Home() {
     if (!window.confirm("Diesen Termin wirklich löschen?")) return;
 
     const { error } = await supabase.from("availabilities").delete().eq("id", id);
-    
+
     if (error) {
       alert("Fehler beim Löschen: " + error.message);
     } else {
@@ -1250,7 +1306,8 @@ export default function Home() {
     setEditEndMinute(eM);
     setEditDriveType(apt.drive_type || "Übungsfahrt");
 
-    const student = students.find((s) => String(s.id) === String(apt.student_id)) || apt.students;
+    const student =
+      students.find((s) => String(s.id) === String(apt.student_id)) || apt.students;
     const allowed = getAllowedCarsForClass(student?.license_class);
     const matching = getMatchingVehiclesForClass(student?.license_class);
 
@@ -1265,7 +1322,8 @@ export default function Home() {
       setEditCar(existingVehicle.transmission === "Schalter" ? "Schalter" : "Automatik");
     } else {
       setEditVehicleId("");
-      const initialCar: "Automatik" | "Schalter" = apt.car === "Schalter" ? "Schalter" : "Automatik";
+      const initialCar: "Automatik" | "Schalter" =
+        apt.car === "Schalter" ? "Schalter" : "Automatik";
       setEditCar(allowed.includes(initialCar) ? initialCar : allowed[0]);
     }
 
@@ -1447,10 +1505,7 @@ export default function Home() {
     );
 
     const firstPracticalEnd = stats.firstExamDate || student.practical_passed_date;
-    const firstDriveToPracticalMonths = diffInMonths(
-      stats.firstLessonDate,
-      firstPracticalEnd
-    );
+    const firstDriveToPracticalMonths = diffInMonths(stats.firstLessonDate, firstPracticalEnd);
 
     let registrationStart = student.citizen_office_date;
     if (!registrationStart && student.license_application_expiry) {
@@ -1553,7 +1608,7 @@ export default function Home() {
         : "border-[10px] border-white shadow-2xl";
     }
 
-    let bgStyle = "bg-orange-500 text-white"; 
+    let bgStyle = "bg-orange-500 text-white";
     let timeTextBg = "bg-black/30 text-white font-bold";
 
     if (driveType === "Autobahnfahrt") {
@@ -1683,7 +1738,9 @@ export default function Home() {
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold text-zinc-500 mb-1 uppercase">Passwort vergeben (min. 6 Zeichen) *</label>
+                <label className="block text-[10px] font-bold text-zinc-500 mb-1 uppercase">
+                  Passwort vergeben (min. 6 Zeichen) *
+                </label>
                 <input
                   type="password"
                   required
@@ -1695,7 +1752,9 @@ export default function Home() {
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold text-zinc-500 mb-1 uppercase">Passwort bestätigen *</label>
+                <label className="block text-[10px] font-bold text-zinc-500 mb-1 uppercase">
+                  Passwort bestätigen *
+                </label>
                 <input
                   type="password"
                   required
@@ -1749,7 +1808,9 @@ export default function Home() {
 
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase">Login-Name oder E-Mail</label>
+              <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase">
+                Login-Name oder E-Mail
+              </label>
               <input
                 type="text"
                 required
@@ -1795,7 +1856,10 @@ export default function Home() {
     const myStats = computeStatsFromList(ownSlots);
     const myClassBadge = getLicenseClassBadge(ownStudentProfile?.license_class);
     const myIsB197 = (ownStudentProfile?.license_class || "Klasse B") === "Klasse B197";
-    const mySchalterUnits = (myStats.schalterTrainingMin / 45).toFixed(1).replace(".0", "").replace(".", ",");
+    const mySchalterUnits = (myStats.schalterTrainingMin / 45)
+      .toFixed(1)
+      .replace(".0", "")
+      .replace(".", ",");
     const mySchalterTargetMet = myStats.schalterTrainingMin >= 450;
 
     return (
@@ -1810,20 +1874,26 @@ export default function Home() {
             <LogOut size={14} /> Abmelden
           </button>
 
-          <img
-            src="/logo.png"
-            alt="Buzziol Fahrschule Logo"
-            className="h-14 object-contain mb-2"
-          />
+          <img src="/logo.png" alt="Buzziol Fahrschule Logo" className="h-14 object-contain mb-2" />
           <p className="text-zinc-600 text-sm">
-            Hallo {ownStudentProfile ? splitFullName(ownStudentProfile.name).first : ""}! 👋 Dein persönlicher Ausbildungsbereich.
+            Hallo {ownStudentProfile ? splitFullName(ownStudentProfile.name).first : ""}! 👋 Dein
+            persönlicher Ausbildungsbereich.
           </p>
         </div>
 
         {!ownStudentProfile ? (
           <div className="max-w-md mx-auto bg-white p-6 rounded-xl shadow-xl border border-zinc-200 text-center space-y-3">
-            <p className="text-sm font-bold text-zinc-800">Dein Account ist noch keinem Schülerprofil zugeordnet.</p>
-            <p className="text-xs text-zinc-600">Bitte nutze den persönlichen Einladungslink deines Fahrlehrers.</p>
+            <p className="text-sm font-bold text-zinc-800">
+              Dein Account ist noch keinem Schülerprofil zugeordnet.
+            </p>
+            <p className="text-xs text-zinc-600">
+              Bitte nutze den persönlichen Einladungslink deines Fahrlehrers.
+            </p>
+            {studentLinkError && (
+              <p className="text-xs font-mono text-red-600 bg-red-50 p-2 rounded border border-red-200">
+                {studentLinkError}
+              </p>
+            )}
           </div>
         ) : (
           <>
@@ -1879,7 +1949,11 @@ export default function Home() {
                 </div>
 
                 {ownProfileStatus && (
-                  <p className={`text-xs font-semibold ${ownProfileStatus.includes("Fehler") ? "text-red-600" : "text-green-700"}`}>
+                  <p
+                    className={`text-xs font-semibold ${
+                      ownProfileStatus.includes("Fehler") ? "text-red-600" : "text-green-700"
+                    }`}
+                  >
                     {ownProfileStatus}
                   </p>
                 )}
@@ -1896,7 +1970,8 @@ export default function Home() {
                       <span className="block text-[10px] font-bold text-zinc-400 uppercase">E-Mail</span>
                       <p className="font-semibold text-zinc-800 flex items-center gap-1 mt-0.5">
                         <Mail size={12} />{" "}
-                        {ownStudentProfile.email && !ownStudentProfile.email.endsWith("@login.buzziol.local")
+                        {ownStudentProfile.email &&
+                        !ownStudentProfile.email.endsWith("@login.buzziol.local")
                           ? ownStudentProfile.email
                           : "Nicht angegeben"}
                       </p>
@@ -1905,19 +1980,27 @@ export default function Home() {
                       <span className="block text-[10px] font-bold text-zinc-400 uppercase">Adresse</span>
                       <p className="font-semibold text-zinc-800 flex items-center gap-1 mt-0.5">
                         <MapPinned size={12} />
-                        {ownStudentProfile.street || ownStudentProfile.postal_code || ownStudentProfile.city
-                          ? `${ownStudentProfile.street || ""}, ${ownStudentProfile.postal_code || ""} ${ownStudentProfile.city || ""}`
+                        {ownStudentProfile.street ||
+                        ownStudentProfile.postal_code ||
+                        ownStudentProfile.city
+                          ? `${ownStudentProfile.street || ""}, ${
+                              ownStudentProfile.postal_code || ""
+                            } ${ownStudentProfile.city || ""}`
                           : "Nicht angegeben"}
                       </p>
                     </div>
                     <div>
-                      <span className="block text-[10px] font-bold text-zinc-400 uppercase">Arbeitsort / Schule</span>
+                      <span className="block text-[10px] font-bold text-zinc-400 uppercase">
+                        Arbeitsort / Schule
+                      </span>
                       <p className="font-semibold text-zinc-800 flex items-center gap-1 mt-0.5">
                         <Building2 size={12} /> {ownStudentProfile.school_or_workplace || "Nicht angegeben"}
                       </p>
                     </div>
                     <div>
-                      <span className="block text-[10px] font-bold text-zinc-400 uppercase">Geburtsdatum</span>
+                      <span className="block text-[10px] font-bold text-zinc-400 uppercase">
+                        Geburtsdatum
+                      </span>
                       <p className="font-semibold text-zinc-800 mt-0.5">
                         {formatDateGerman(ownStudentProfile.birth_date)}
                       </p>
@@ -1933,7 +2016,9 @@ export default function Home() {
                   <form onSubmit={handleSaveOwnProfile} className="space-y-3 text-xs pt-1">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Telefonnummer</label>
+                        <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">
+                          Telefonnummer
+                        </label>
                         <input
                           type="text"
                           placeholder="z. B. 0171 1234567"
@@ -1943,7 +2028,9 @@ export default function Home() {
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Kontakt-E-Mail</label>
+                        <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">
+                          Kontakt-E-Mail
+                        </label>
                         <input
                           type="email"
                           placeholder="name@beispiel.de"
@@ -1956,7 +2043,9 @@ export default function Home() {
 
                     <div className="grid grid-cols-3 gap-2">
                       <div className="col-span-2">
-                        <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Straße</label>
+                        <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">
+                          Straße
+                        </label>
                         <input
                           type="text"
                           placeholder="Straße"
@@ -1966,7 +2055,9 @@ export default function Home() {
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Hausnr.</label>
+                        <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">
+                          Hausnr.
+                        </label>
                         <input
                           type="text"
                           placeholder="Nr."
@@ -1979,7 +2070,9 @@ export default function Home() {
 
                     <div className="grid grid-cols-3 gap-2">
                       <div>
-                        <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">PLZ</label>
+                        <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">
+                          PLZ
+                        </label>
                         <input
                           type="text"
                           placeholder="PLZ"
@@ -1989,7 +2082,9 @@ export default function Home() {
                         />
                       </div>
                       <div className="col-span-2">
-                        <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Ort</label>
+                        <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">
+                          Ort
+                        </label>
                         <input
                           type="text"
                           placeholder="Ort"
@@ -2001,7 +2096,9 @@ export default function Home() {
                     </div>
 
                     <div>
-                      <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Arbeitsort / Schule</label>
+                      <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">
+                        Arbeitsort / Schule
+                      </label>
                       <input
                         type="text"
                         placeholder="Arbeitsort oder Schule"
@@ -2099,14 +2196,27 @@ export default function Home() {
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div className="bg-white p-2 rounded border border-purple-200 flex flex-col">
-                      <span className="text-[10px] font-bold text-zinc-500 uppercase">Schalter (min. 10×45m)</span>
-                      <span className={`font-black mt-0.5 ${mySchalterTargetMet ? "text-green-700" : "text-purple-900"}`}>
-                        {mySchalterUnits} / 10 Std. ({myStats.schalterTrainingMin} Min.){mySchalterTargetMet ? " ✅" : ""}
+                      <span className="text-[10px] font-bold text-zinc-500 uppercase">
+                        Schalter (min. 10×45m)
+                      </span>
+                      <span
+                        className={`font-black mt-0.5 ${
+                          mySchalterTargetMet ? "text-green-700" : "text-purple-900"
+                        }`}
+                      >
+                        {mySchalterUnits} / 10 Std. ({myStats.schalterTrainingMin} Min.)
+                        {mySchalterTargetMet ? " ✅" : ""}
                       </span>
                     </div>
                     <div className="bg-white p-2 rounded border border-purple-200 flex flex-col">
-                      <span className="text-[10px] font-bold text-zinc-500 uppercase">Test-/Abschlussfahrt (15m)</span>
-                      <span className={`font-black mt-0.5 ${myStats.b197AbschlussfahrtDone ? "text-green-700" : "text-amber-700"}`}>
+                      <span className="text-[10px] font-bold text-zinc-500 uppercase">
+                        Test-/Abschlussfahrt (15m)
+                      </span>
+                      <span
+                        className={`font-black mt-0.5 ${
+                          myStats.b197AbschlussfahrtDone ? "text-green-700" : "text-amber-700"
+                        }`}
+                      >
                         {myStats.b197AbschlussfahrtDone
                           ? `Absolviert (${myStats.b197AbschlussfahrtMin} Min.) ✅`
                           : myStats.b197AbschlussfahrtMin > 0
@@ -2122,19 +2232,27 @@ export default function Home() {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                 <div className="bg-[#f7f5f0] p-2.5 rounded border border-zinc-200 flex flex-col">
                   <span className="font-bold text-orange-600">Übung</span>
-                  <span className="font-semibold text-zinc-800 mt-0.5">{formatLessonUnits(myStats.uebungMin)}</span>
+                  <span className="font-semibold text-zinc-800 mt-0.5">
+                    {formatLessonUnits(myStats.uebungMin)}
+                  </span>
                 </div>
                 <div className="bg-[#f7f5f0] p-2.5 rounded border border-zinc-200 flex flex-col">
                   <span className="font-bold text-green-600">Überland (5)</span>
-                  <span className="font-semibold text-zinc-800 mt-0.5">{formatLessonUnits(myStats.ueberlandMin)}</span>
+                  <span className="font-semibold text-zinc-800 mt-0.5">
+                    {formatLessonUnits(myStats.ueberlandMin)}
+                  </span>
                 </div>
                 <div className="bg-[#f7f5f0] p-2.5 rounded border border-zinc-200 flex flex-col">
                   <span className="font-bold text-blue-600">Autobahn (4)</span>
-                  <span className="font-semibold text-zinc-800 mt-0.5">{formatLessonUnits(myStats.autobahnMin)}</span>
+                  <span className="font-semibold text-zinc-800 mt-0.5">
+                    {formatLessonUnits(myStats.autobahnMin)}
+                  </span>
                 </div>
                 <div className="bg-[#f7f5f0] p-2.5 rounded border border-zinc-200 flex flex-col">
                   <span className="font-bold text-yellow-600">Nacht (3)</span>
-                  <span className="font-semibold text-zinc-800 mt-0.5">{formatLessonUnits(myStats.nachtMin)}</span>
+                  <span className="font-semibold text-zinc-800 mt-0.5">
+                    {formatLessonUnits(myStats.nachtMin)}
+                  </span>
                 </div>
               </div>
 
@@ -2142,33 +2260,49 @@ export default function Home() {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs bg-[#f7f5f0] p-3 rounded-lg border border-zinc-200">
                 <div>
                   <span className="block text-[10px] font-bold text-zinc-500 uppercase">Bürgeramt</span>
-                  <span className="font-bold text-zinc-900">{formatDateGerman(ownStudentProfile.citizen_office_date)}</span>
+                  <span className="font-bold text-zinc-900">
+                    {formatDateGerman(ownStudentProfile.citizen_office_date)}
+                  </span>
                 </div>
                 <div>
-                  <span className="block text-[10px] font-bold text-zinc-500 uppercase">Theorie-Abschluss</span>
+                  <span className="block text-[10px] font-bold text-zinc-500 uppercase">
+                    Theorie-Abschluss
+                  </span>
                   <span className="font-bold text-zinc-900">
                     {formatDateGerman(ownStudentProfile.theory_completion_date)}
                     {ownStudentProfile.theory_completion_date && (
                       <span className="block text-[10px] font-normal text-purple-700">
-                        Ablauf: {formatDateGerman(calculateTheoryExpiry(ownStudentProfile.theory_completion_date))}
+                        Ablauf:{" "}
+                        {formatDateGerman(
+                          calculateTheoryExpiry(ownStudentProfile.theory_completion_date)
+                        )}
                       </span>
                     )}
                   </span>
                 </div>
                 <div>
-                  <span className="block text-[10px] font-bold text-zinc-500 uppercase">Theorie bestanden</span>
+                  <span className="block text-[10px] font-bold text-zinc-500 uppercase">
+                    Theorie bestanden
+                  </span>
                   <span className="font-bold text-zinc-900">
                     {formatDateGerman(ownStudentProfile.theory_passed_date)}
                     {ownStudentProfile.theory_passed_date && (
                       <span className="block text-[10px] font-normal text-orange-700">
-                        Ablauf: {formatDateGerman(calculatePracticalExpiry(ownStudentProfile.theory_passed_date))}
+                        Ablauf:{" "}
+                        {formatDateGerman(
+                          calculatePracticalExpiry(ownStudentProfile.theory_passed_date)
+                        )}
                       </span>
                     )}
                   </span>
                 </div>
                 <div>
-                  <span className="block text-[10px] font-bold text-red-600 uppercase">Zulassung Frist</span>
-                  <span className="font-bold text-zinc-900">{formatDateGerman(ownStudentProfile.license_application_expiry)}</span>
+                  <span className="block text-[10px] font-bold text-red-600 uppercase">
+                    Zulassung Frist
+                  </span>
+                  <span className="font-bold text-zinc-900">
+                    {formatDateGerman(ownStudentProfile.license_application_expiry)}
+                  </span>
                 </div>
               </div>
             </div>
@@ -2185,13 +2319,22 @@ export default function Home() {
                 </div>
 
                 <div className="flex items-center gap-2 bg-[#f4f2ec] p-1.5 rounded-lg border border-zinc-300">
-                  <button onClick={() => setWeekOffset(weekOffset - 1)} className="p-2 hover:bg-zinc-200 rounded text-zinc-700 transition-colors flex items-center gap-1 text-xs font-bold">
+                  <button
+                    onClick={() => setWeekOffset(weekOffset - 1)}
+                    className="p-2 hover:bg-zinc-200 rounded text-zinc-700 transition-colors flex items-center gap-1 text-xs font-bold"
+                  >
                     <ChevronLeft size={16} /> Vorherige
                   </button>
-                  <button onClick={() => setWeekOffset(0)} className="px-3 py-1.5 bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-800 rounded text-xs font-bold transition-colors">
+                  <button
+                    onClick={() => setWeekOffset(0)}
+                    className="px-3 py-1.5 bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-800 rounded text-xs font-bold transition-colors"
+                  >
                     Aktuelle Woche
                   </button>
-                  <button onClick={() => setWeekOffset(weekOffset + 1)} className="p-2 hover:bg-zinc-200 rounded text-zinc-700 transition-colors flex items-center gap-1 text-xs font-bold">
+                  <button
+                    onClick={() => setWeekOffset(weekOffset + 1)}
+                    className="p-2 hover:bg-zinc-200 rounded text-zinc-700 transition-colors flex items-center gap-1 text-xs font-bold"
+                  >
                     Nächste <ChevronRight size={16} />
                   </button>
                 </div>
@@ -2229,14 +2372,20 @@ export default function Home() {
                       <div key={dIdx} className="flex flex-col">
                         <div
                           className={`text-center py-2 mb-2 rounded border flex flex-col justify-center gap-0.5 ${
-                            isToday ? "bg-yellow-500/20 border-yellow-500/60" : "bg-[#f0ede6] border-zinc-300"
+                            isToday
+                              ? "bg-yellow-500/20 border-yellow-500/60"
+                              : "bg-[#f0ede6] border-zinc-300"
                           }`}
                           style={{ minHeight: "52px" }}
                         >
                           <p className="text-[11px] font-bold text-zinc-500 uppercase leading-tight">
                             {day.toLocaleDateString("de-DE", { weekday: "short" })}
                           </p>
-                          <p className={`text-xs font-black leading-tight ${isToday ? "text-yellow-800" : "text-zinc-800"}`}>
+                          <p
+                            className={`text-xs font-black leading-tight ${
+                              isToday ? "text-yellow-800" : "text-zinc-800"
+                            }`}
+                          >
                             {day.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })}
                           </p>
                         </div>
@@ -2301,7 +2450,9 @@ export default function Home() {
                                     height: `${heightPx}px`,
                                   }}
                                 >
-                                  <span className={`font-bold text-[9px] px-1 rounded shrink-0 ${design.timeTextBg}`}>
+                                  <span
+                                    className={`font-bold text-[9px] px-1 rounded shrink-0 ${design.timeTextBg}`}
+                                  >
                                     {formatTime(slot.start_time)} - {formatTime(slot.end_time)}
                                   </span>
                                   <span className="font-black text-[10px] truncate">
@@ -2321,10 +2472,14 @@ export default function Home() {
                                 }}
                               >
                                 <div>
-                                  <span className={`inline-block font-bold text-[10px] px-1.5 py-0.5 rounded mb-1 ${design.timeTextBg}`}>
+                                  <span
+                                    className={`inline-block font-bold text-[10px] px-1.5 py-0.5 rounded mb-1 ${design.timeTextBg}`}
+                                  >
                                     {formatTime(slot.start_time)} - {formatTime(slot.end_time)}
                                   </span>
-                                  <p className="font-black text-sm truncate tracking-tight">Deine Fahrstunde</p>
+                                  <p className="font-black text-sm truncate tracking-tight">
+                                    Deine Fahrstunde
+                                  </p>
                                   {slot.pickup_location && (
                                     <div className="inline-flex items-center gap-1 bg-black/30 text-yellow-300 font-bold text-[10px] px-1.5 py-0.5 rounded mt-1 truncate">
                                       <MapPin size={11} className="shrink-0 text-yellow-300" />
@@ -2338,7 +2493,8 @@ export default function Home() {
                                     {driveBadgeLabel}
                                   </span>
                                   <span className="text-[9px] px-1.5 py-0.5 rounded bg-black/40 text-white font-bold">
-                                    🚗 {slot.car}{slot.license_plate ? ` (${slot.license_plate})` : ""}
+                                    🚗 {slot.car}
+                                    {slot.license_plate ? ` (${slot.license_plate})` : ""}
                                   </span>
                                 </div>
                               </div>
@@ -2386,11 +2542,7 @@ export default function Home() {
           <LogOut size={14} /> Abmelden
         </button>
 
-        <img 
-          src="/logo.png" 
-          alt="Buzziol Fahrschule Logo" 
-          className="h-14 object-contain mb-2"
-        />
+        <img src="/logo.png" alt="Buzziol Fahrschule Logo" className="h-14 object-contain mb-2" />
         <p className="text-zinc-600 text-sm">Hallo Max! 👋 Lass uns fahren.</p>
       </div>
 
@@ -2403,10 +2555,12 @@ export default function Home() {
 
         <div className="space-y-5">
           <div>
-            <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wide">Schüler auswählen</label>
+            <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wide">
+              Schüler auswählen
+            </label>
             <div className="relative">
               <User className="absolute left-3 top-3 text-zinc-400" size={18} />
-              <select 
+              <select
                 className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-10 text-zinc-800 appearance-none focus:outline-none focus:border-yellow-600"
                 value={selectedStudent}
                 onChange={(e) => handleSelectStudentForAppointment(e.target.value)}
@@ -2424,7 +2578,9 @@ export default function Home() {
 
           <div>
             <div className="flex justify-between items-center mb-2">
-              <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wide">Fahrzeug (Kennzeichen)</label>
+              <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wide">
+                Fahrzeug (Kennzeichen)
+              </label>
               {selectedStudentObj && (
                 <span className="text-[10px] font-bold text-zinc-500">
                   {selectedStudentObj.license_class || "Klasse B"}:{" "}
@@ -2437,7 +2593,7 @@ export default function Home() {
             <div className="relative">
               <KeyRound className="absolute left-3 top-3 text-zinc-400" size={18} />
               {matchingVehiclesForCreate.length > 0 ? (
-                <select 
+                <select
                   className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-10 text-zinc-800 appearance-none focus:outline-none focus:border-yellow-600 font-medium"
                   value={
                     matchingVehiclesForCreate.some((v) => String(v.id) === String(selectedVehicleId))
@@ -2453,14 +2609,16 @@ export default function Home() {
                   ))}
                 </select>
               ) : (
-                <select 
+                <select
                   className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-10 text-zinc-800 appearance-none focus:outline-none focus:border-yellow-600 disabled:opacity-70"
                   value={allowedCarsForCreate.includes(car) ? car : allowedCarsForCreate[0]}
                   disabled={Boolean(selectedStudentObj && allowedCarsForCreate.length === 1)}
                   onChange={(e) => setCar(e.target.value as "Automatik" | "Schalter")}
                 >
                   {allowedCarsForCreate.map((c) => (
-                    <option key={c} value={c}>{c} (kein Fahrzeug angelegt)</option>
+                    <option key={c} value={c}>
+                      {c} (kein Fahrzeug angelegt)
+                    </option>
                   ))}
                 </select>
               )}
@@ -2468,10 +2626,12 @@ export default function Home() {
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wide">Art der Fahrt</label>
+            <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wide">
+              Art der Fahrt
+            </label>
             <div className="relative">
               <Car className="absolute left-3 top-3 text-zinc-400" size={18} />
-              <select 
+              <select
                 className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-10 text-zinc-800 appearance-none focus:outline-none focus:border-yellow-600"
                 value={driveType}
                 onChange={(e) => handleDriveTypeChange(e.target.value)}
@@ -2480,8 +2640,12 @@ export default function Home() {
                 <option value="Überlandfahrt">Überlandfahrt (Sonderfahrt)</option>
                 <option value="Autobahnfahrt">Autobahnfahrt (Sonderfahrt)</option>
                 <option value="Nachtfahrt">Nachtfahrt (Sonderfahrt)</option>
-                <option value="Abschlussfahrt B197">B197 Schalt-Testfahrt / Abschlussfahrt (15 Min. – keine TÜV-Prüfung)</option>
-                <option value="Prüfung">Praktische Prüfung (TÜV / DEKRA – 55 Min. / 60 Min. Slot)</option>
+                <option value="Abschlussfahrt B197">
+                  B197 Schalt-Testfahrt / Abschlussfahrt (15 Min. – keine TÜV-Prüfung)
+                </option>
+                <option value="Prüfung">
+                  Praktische Prüfung (TÜV / DEKRA – 55 Min. / 60 Min. Slot)
+                </option>
               </select>
             </div>
             {driveType === "Abschlussfahrt B197" && (
@@ -2491,22 +2655,31 @@ export default function Home() {
             )}
             {driveType === "Prüfung" && (
               <p className="text-[11px] text-red-700 font-semibold mt-1">
-                Startpunkt in 5-Min.-Schritten wählbar · Belegt 60 Min. im Kalender, zählt in Statistiken als 55 Min.
+                Startpunkt in 5-Min.-Schritten wählbar · Belegt 60 Min. im Kalender, zählt in
+                Statistiken als 55 Min.
               </p>
             )}
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wide">Startpunkt / Abholort</label>
+            <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wide">
+              Startpunkt / Abholort
+            </label>
             <div className="relative flex items-center bg-[#f4f2ec] border border-zinc-300 rounded-lg px-3 py-2.5 focus-within:border-yellow-600">
               <div className="w-8 h-6 flex items-center justify-center mr-2 shrink-0 bg-white rounded border border-zinc-200 overflow-hidden">
-                <img 
-                  src={pickupLocation === "Bahnhof (Netto)" ? "/netto.png" : pickupLocation === "Bahnhof (Rewe)" ? "/rewe.png" : "/logo.png"} 
-                  alt="Symbol" 
+                <img
+                  src={
+                    pickupLocation === "Bahnhof (Netto)"
+                      ? "/netto.png"
+                      : pickupLocation === "Bahnhof (Rewe)"
+                      ? "/rewe.png"
+                      : "/logo.png"
+                  }
+                  alt="Symbol"
                   className="max-h-5 max-w-7 object-contain"
                 />
               </div>
-              <select 
+              <select
                 className="w-full bg-transparent text-zinc-800 appearance-none focus:outline-none font-medium cursor-pointer"
                 value={pickupLocation}
                 onChange={(e) => setPickupLocation(e.target.value)}
@@ -2519,11 +2692,13 @@ export default function Home() {
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wide">Datum</label>
+            <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wide">
+              Datum
+            </label>
             <div className="relative">
               <CalendarIcon className="absolute left-3 top-3 text-zinc-400" size={18} />
-              <input 
-                type="date" 
+              <input
+                type="date"
                 className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 pl-10 pr-2 text-zinc-800 focus:outline-none focus:border-yellow-600"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
@@ -2537,33 +2712,76 @@ export default function Home() {
                 Von {driveType === "Prüfung" ? "(5 Min.)" : ""}
               </label>
               <div className="grid grid-cols-2 gap-1">
-                <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-1 text-zinc-800 text-xs" value={startHour} onChange={(e) => handleStartHourChange(e.target.value)}>
-                  {hours.map((h) => <option key={h} value={h}>{h}</option>)}
+                <select
+                  className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-1 text-zinc-800 text-xs"
+                  value={startHour}
+                  onChange={(e) => handleStartHourChange(e.target.value)}
+                >
+                  {hours.map((h) => (
+                    <option key={h} value={h}>
+                      {h}
+                    </option>
+                  ))}
                 </select>
-                <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-1 text-zinc-800 text-xs text-center" value={startMinute} onChange={(e) => handleStartMinuteChange(e.target.value)}>
-                  {createMinuteOptions.map((m) => <option key={m} value={m}>{m}</option>)}
+                <select
+                  className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-1 text-zinc-800 text-xs text-center"
+                  value={startMinute}
+                  onChange={(e) => handleStartMinuteChange(e.target.value)}
+                >
+                  {createMinuteOptions.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
             <div>
-              <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wide">Bis</label>
+              <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wide">
+                Bis
+              </label>
               <div className="grid grid-cols-2 gap-1">
-                <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-1 text-zinc-800 text-xs" value={endHour} onChange={(e) => setEndHour(e.target.value)}>
-                  {hours.map((h) => <option key={h} value={h}>{h}</option>)}
+                <select
+                  className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-1 text-zinc-800 text-xs"
+                  value={endHour}
+                  onChange={(e) => setEndHour(e.target.value)}
+                >
+                  {hours.map((h) => (
+                    <option key={h} value={h}>
+                      {h}
+                    </option>
+                  ))}
                 </select>
-                <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-1 text-zinc-800 text-xs text-center" value={endMinute} onChange={(e) => setEndMinute(e.target.value)}>
-                  {createMinuteOptions.map((m) => <option key={m} value={m}>{m}</option>)}
+                <select
+                  className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-1 text-zinc-800 text-xs text-center"
+                  value={endMinute}
+                  onChange={(e) => setEndMinute(e.target.value)}
+                >
+                  {createMinuteOptions.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
           </div>
 
-          <button onClick={handleSave} className="w-full mt-4 bg-yellow-500 hover:bg-yellow-400 text-zinc-950 font-bold py-3 rounded-lg transition-all active:scale-95 shadow-md">
+          <button
+            onClick={handleSave}
+            className="w-full mt-4 bg-yellow-500 hover:bg-yellow-400 text-zinc-950 font-bold py-3 rounded-lg transition-all active:scale-95 shadow-md"
+          >
             ZEITEN SPEICHERN
           </button>
 
           {status && (
-            <p className={`text-center text-sm font-semibold mt-4 ${status.includes('Fehler') || status.includes('Bitte') ? 'text-red-600' : 'text-green-600'}`}>
+            <p
+              className={`text-center text-sm font-semibold mt-4 ${
+                status.includes("Fehler") || status.includes("Bitte")
+                  ? "text-red-600"
+                  : "text-green-600"
+              }`}
+            >
               {status}
             </p>
           )}
@@ -2600,7 +2818,9 @@ export default function Home() {
                 onChange={(e) => setInviteLicenseClassInput(e.target.value)}
               >
                 {LICENSE_CLASSES.map((cls) => (
-                  <option key={cls} value={cls}>{cls}</option>
+                  <option key={cls} value={cls}>
+                    {cls}
+                  </option>
                 ))}
               </select>
             </div>
@@ -2608,7 +2828,9 @@ export default function Home() {
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Vorname *</label>
+              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">
+                Vorname *
+              </label>
               <input
                 type="text"
                 required
@@ -2619,7 +2841,9 @@ export default function Home() {
               />
             </div>
             <div>
-              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Nachname *</label>
+              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">
+                Nachname *
+              </label>
               <input
                 type="text"
                 required
@@ -2632,7 +2856,9 @@ export default function Home() {
           </div>
 
           <div>
-            <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Geburtsdatum</label>
+            <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">
+              Geburtsdatum
+            </label>
             <input
               type="date"
               className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs focus:outline-none focus:border-yellow-600"
@@ -2650,7 +2876,13 @@ export default function Home() {
         </form>
 
         {inviteCreateStatus && (
-          <p className={`text-xs font-semibold mt-3 text-center ${inviteCreateStatus.includes("Fehler") || inviteCreateStatus.includes("Bitte") ? "text-red-600" : "text-green-600"}`}>
+          <p
+            className={`text-xs font-semibold mt-3 text-center ${
+              inviteCreateStatus.includes("Fehler") || inviteCreateStatus.includes("Bitte")
+                ? "text-red-600"
+                : "text-green-600"
+            }`}
+          >
             {inviteCreateStatus}
           </p>
         )}
@@ -2697,160 +2929,214 @@ export default function Home() {
 
         <div className="space-y-3 mb-4">
           <div className="grid grid-cols-2 gap-2">
-            <input 
-              type="text" placeholder="Vorname *"
+            <input
+              type="text"
+              placeholder="Vorname *"
               className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm focus:outline-none focus:border-yellow-600 font-bold"
-              value={newFirstName} onChange={(e) => setNewFirstName(e.target.value)}
+              value={newFirstName}
+              onChange={(e) => setNewFirstName(e.target.value)}
             />
-            <input 
-              type="text" placeholder="Nachname *"
+            <input
+              type="text"
+              placeholder="Nachname *"
               className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm focus:outline-none focus:border-yellow-600 font-bold"
-              value={newLastName} onChange={(e) => setNewLastName(e.target.value)}
+              value={newLastName}
+              onChange={(e) => setNewLastName(e.target.value)}
             />
           </div>
 
           <div>
-            <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Führerscheinklasse</label>
+            <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">
+              Führerscheinklasse
+            </label>
             <select
               className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs font-bold focus:outline-none focus:border-yellow-600"
               value={newLicenseClass}
               onChange={(e) => setNewLicenseClass(e.target.value)}
             >
               {LICENSE_CLASSES.map((cls) => (
-                <option key={cls} value={cls}>{cls}</option>
+                <option key={cls} value={cls}>
+                  {cls}
+                </option>
               ))}
             </select>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <input 
-              type="date" placeholder="Geburtsdatum"
+            <input
+              type="date"
+              placeholder="Geburtsdatum"
               className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs focus:outline-none focus:border-yellow-600"
-              value={newBirthDate} onChange={(e) => setNewBirthDate(e.target.value)}
+              value={newBirthDate}
+              onChange={(e) => setNewBirthDate(e.target.value)}
             />
             <label className="flex items-center gap-2 bg-[#f4f2ec] border border-zinc-300 rounded-lg px-3 py-2 cursor-pointer">
-              <input 
-                type="checkbox" 
+              <input
+                type="checkbox"
                 className="w-4 h-4 text-yellow-600 rounded focus:ring-yellow-500"
-                checked={newHasGlasses} onChange={(e) => setNewHasGlasses(e.target.checked)}
+                checked={newHasGlasses}
+                onChange={(e) => setNewHasGlasses(e.target.checked)}
               />
-              <span className="text-xs font-bold text-zinc-700 flex items-center gap-1"><Eye size={14}/> Sehhilfe</span>
+              <span className="text-xs font-bold text-zinc-700 flex items-center gap-1">
+                <Eye size={14} /> Sehhilfe
+              </span>
             </label>
           </div>
 
           <label className="flex items-center gap-2 bg-[#f4f2ec] border border-zinc-300 rounded-lg px-3 py-2 cursor-pointer">
-            <input 
-              type="checkbox" 
+            <input
+              type="checkbox"
               className="w-4 h-4 text-green-600 rounded focus:ring-green-500"
-              checked={newIsCompleted} onChange={(e) => setNewIsCompleted(e.target.checked)}
+              checked={newIsCompleted}
+              onChange={(e) => setNewIsCompleted(e.target.checked)}
             />
             <span className="text-xs font-bold text-zinc-700 flex items-center gap-1">
-              <CheckCircle size={14} className="text-green-600" /> Ausbildung abgeschlossen (für Schnitt-Vergleich)
+              <CheckCircle size={14} className="text-green-600" /> Ausbildung abgeschlossen (für
+              Schnitt-Vergleich)
             </span>
           </label>
 
           <div className="grid grid-cols-3 gap-2">
-            <input 
-              type="text" placeholder="Straße"
+            <input
+              type="text"
+              placeholder="Straße"
               className="col-span-2 w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs focus:outline-none focus:border-yellow-600"
-              value={newStreetName} onChange={(e) => setNewStreetName(e.target.value)}
+              value={newStreetName}
+              onChange={(e) => setNewStreetName(e.target.value)}
             />
-            <input 
-              type="text" placeholder="Hausnr."
+            <input
+              type="text"
+              placeholder="Hausnr."
               className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs focus:outline-none focus:border-yellow-600"
-              value={newHouseNumber} onChange={(e) => setNewHouseNumber(e.target.value)}
+              value={newHouseNumber}
+              onChange={(e) => setNewHouseNumber(e.target.value)}
             />
           </div>
 
           <div className="grid grid-cols-3 gap-2">
-            <input 
-              type="text" placeholder="PLZ"
+            <input
+              type="text"
+              placeholder="PLZ"
               className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs focus:outline-none focus:border-yellow-600"
-              value={newPostalCode} onChange={(e) => setNewPostalCode(e.target.value)}
+              value={newPostalCode}
+              onChange={(e) => setNewPostalCode(e.target.value)}
             />
-            <input 
-              type="text" placeholder="Ort"
+            <input
+              type="text"
+              placeholder="Ort"
               className="col-span-2 w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs focus:outline-none focus:border-yellow-600"
-              value={newCity} onChange={(e) => setNewCity(e.target.value)}
+              value={newCity}
+              onChange={(e) => setNewCity(e.target.value)}
             />
           </div>
 
-          <input 
-            type="text" placeholder="Arbeitsort / Schule"
+          <input
+            type="text"
+            placeholder="Arbeitsort / Schule"
             className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs focus:outline-none focus:border-yellow-600"
-            value={newSchoolWork} onChange={(e) => setNewSchoolWork(e.target.value)}
+            value={newSchoolWork}
+            onChange={(e) => setNewSchoolWork(e.target.value)}
           />
           <div className="grid grid-cols-2 gap-2">
-            <input 
-              type="text" placeholder="Telefonnummer"
+            <input
+              type="text"
+              placeholder="Telefonnummer"
               className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs focus:outline-none focus:border-yellow-600"
-              value={newPhone} onChange={(e) => setNewPhone(e.target.value)}
+              value={newPhone}
+              onChange={(e) => setNewPhone(e.target.value)}
             />
-            <input 
-              type="email" placeholder="E-Mail-Adresse"
+            <input
+              type="email"
+              placeholder="E-Mail-Adresse"
               className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs focus:outline-none focus:border-yellow-600"
-              value={newEmail} onChange={(e) => setNewEmail(e.target.value)}
+              value={newEmail}
+              onChange={(e) => setNewEmail(e.target.value)}
             />
           </div>
           <div className="space-y-2 bg-[#f7f5f0] p-2 rounded-lg border border-zinc-200">
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-[10px] font-bold text-zinc-600 uppercase">Anmeldung Bürgeramt</label>
-                <input 
-                  type="date" 
+                <label className="block text-[10px] font-bold text-zinc-600 uppercase">
+                  Anmeldung Bürgeramt
+                </label>
+                <input
+                  type="date"
                   className="w-full bg-white border border-zinc-300 rounded py-1 px-1 text-zinc-800 text-xs mt-1"
-                  value={newCitizenOfficeDate} onChange={(e) => setNewCitizenOfficeDate(e.target.value)}
+                  value={newCitizenOfficeDate}
+                  onChange={(e) => setNewCitizenOfficeDate(e.target.value)}
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-bold text-red-600 uppercase">Zulassung bis</label>
-                <input 
-                  type="date" 
+                <label className="block text-[10px] font-bold text-red-600 uppercase">
+                  Zulassung bis
+                </label>
+                <input
+                  type="date"
                   className="w-full bg-white border border-zinc-300 rounded py-1 px-1 text-zinc-800 text-xs mt-1"
-                  value={newLicenseExpiry} onChange={(e) => setNewLicenseExpiry(e.target.value)}
+                  value={newLicenseExpiry}
+                  onChange={(e) => setNewLicenseExpiry(e.target.value)}
                 />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-[10px] font-bold text-zinc-600 uppercase">Theorie-Abschluss</label>
-                <input 
-                  type="date" 
+                <label className="block text-[10px] font-bold text-zinc-600 uppercase">
+                  Theorie-Abschluss
+                </label>
+                <input
+                  type="date"
                   className="w-full bg-white border border-zinc-300 rounded py-1 px-1 text-zinc-800 text-xs mt-1"
-                  value={newTheoryCompletion} onChange={(e) => setNewTheoryCompletion(e.target.value)}
+                  value={newTheoryCompletion}
+                  onChange={(e) => setNewTheoryCompletion(e.target.value)}
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-bold text-zinc-600 uppercase">Theorie bestanden</label>
-                <input 
-                  type="date" 
+                <label className="block text-[10px] font-bold text-zinc-600 uppercase">
+                  Theorie bestanden
+                </label>
+                <input
+                  type="date"
                   className="w-full bg-white border border-zinc-300 rounded py-1 px-1 text-zinc-800 text-xs mt-1"
-                  value={newTheoryPassedDate} onChange={(e) => setNewTheoryPassedDate(e.target.value)}
+                  value={newTheoryPassedDate}
+                  onChange={(e) => setNewTheoryPassedDate(e.target.value)}
                 />
               </div>
             </div>
             <div>
-              <label className="block text-[10px] font-bold text-green-700 uppercase">Praxis bestanden</label>
-              <input 
-                type="date" 
+              <label className="block text-[10px] font-bold text-green-700 uppercase">
+                Praxis bestanden
+              </label>
+              <input
+                type="date"
                 className="w-full bg-white border border-zinc-300 rounded py-1 px-1 text-zinc-800 text-xs mt-1"
-                value={newPracticalPassedDate} onChange={(e) => setNewPracticalPassedDate(e.target.value)}
+                value={newPracticalPassedDate}
+                onChange={(e) => setNewPracticalPassedDate(e.target.value)}
               />
             </div>
           </div>
-          <textarea 
+          <textarea
             placeholder="Persönliche Notizen..."
             className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs focus:outline-none focus:border-yellow-600 resize-none h-16"
-            value={newNotes} onChange={(e) => setNewNotes(e.target.value)}
+            value={newNotes}
+            onChange={(e) => setNewNotes(e.target.value)}
           />
 
-          <button onClick={handleAddStudent} className="w-full bg-zinc-800 hover:bg-zinc-700 text-white font-bold py-2.5 px-4 rounded-lg transition-colors text-sm">
+          <button
+            onClick={handleAddStudent}
+            className="w-full bg-zinc-800 hover:bg-zinc-700 text-white font-bold py-2.5 px-4 rounded-lg transition-colors text-sm"
+          >
             SCHÜLER ANLEGEN
           </button>
         </div>
 
         {studentStatus && (
-          <p className={`text-xs font-semibold mb-3 text-center ${studentStatus.includes('Fehler') || studentStatus.includes('Bitte') ? 'text-red-600' : 'text-green-600'}`}>
+          <p
+            className={`text-xs font-semibold mb-3 text-center ${
+              studentStatus.includes("Fehler") || studentStatus.includes("Bitte")
+                ? "text-red-600"
+                : "text-green-600"
+            }`}
+          >
             {studentStatus}
           </p>
         )}
@@ -2935,7 +3221,11 @@ export default function Home() {
                   type="button"
                   onClick={() => setStudentSortDir(studentSortDir === "asc" ? "desc" : "asc")}
                   className="bg-[#f4f2ec] hover:bg-zinc-200 border border-zinc-300 rounded px-2 py-1 text-[11px] font-bold text-zinc-800 inline-flex items-center gap-1 transition-colors"
-                  title={studentSortDir === "asc" ? "Aufsteigend (klicken für Absteigend)" : "Absteigend (klicken für Aufsteigend)"}
+                  title={
+                    studentSortDir === "asc"
+                      ? "Aufsteigend (klicken für Absteigend)"
+                      : "Absteigend (klicken für Aufsteigend)"
+                  }
                 >
                   <ArrowUpDown size={12} />
                   {studentSortDir === "asc" ? "Auf" : "Ab"}
@@ -2955,7 +3245,10 @@ export default function Home() {
                   const isTheoryExpiry = Boolean(student.theory_passed_date);
                   const isLinked = Boolean(student.user_id);
                   return (
-                    <div key={student.id} className="flex justify-between items-center bg-[#f7f5f0] px-3 py-2 rounded-lg border border-zinc-200 text-sm gap-2">
+                    <div
+                      key={student.id}
+                      className="flex justify-between items-center bg-[#f7f5f0] px-3 py-2 rounded-lg border border-zinc-200 text-sm gap-2"
+                    >
                       <div className="space-y-0.5 min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           {student.student_number && (
@@ -2967,9 +3260,30 @@ export default function Home() {
                           <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${badge.style}`}>
                             {badge.label}
                           </span>
-                          {student.has_glasses && <span className="bg-blue-100 text-blue-800 text-[10px] px-1.5 py-0.5 rounded font-bold" title="Sehhilfe erforderlich">👓 Brille</span>}
-                          {student.is_completed && <span className="bg-green-100 text-green-800 text-[10px] px-1.5 py-0.5 rounded font-bold" title="Ausbildung abgeschlossen">✅ Fertig</span>}
-                          {isLinked && <span className="bg-emerald-100 text-emerald-800 text-[10px] px-1.5 py-0.5 rounded font-bold" title="Schüler-Login aktiv">🔑 Login aktiv</span>}
+                          {student.has_glasses && (
+                            <span
+                              className="bg-blue-100 text-blue-800 text-[10px] px-1.5 py-0.5 rounded font-bold"
+                              title="Sehhilfe erforderlich"
+                            >
+                              👓 Brille
+                            </span>
+                          )}
+                          {student.is_completed && (
+                            <span
+                              className="bg-green-100 text-green-800 text-[10px] px-1.5 py-0.5 rounded font-bold"
+                              title="Ausbildung abgeschlossen"
+                            >
+                              ✅ Fertig
+                            </span>
+                          )}
+                          {isLinked && (
+                            <span
+                              className="bg-emerald-100 text-emerald-800 text-[10px] px-1.5 py-0.5 rounded font-bold"
+                              title="Schüler-Login aktiv"
+                            >
+                              🔑 Login aktiv
+                            </span>
+                          )}
                         </div>
                         {relevantExpiry && (
                           <p className="text-[10px] text-zinc-500 font-semibold">
@@ -2998,14 +3312,14 @@ export default function Home() {
                             )}
                           </button>
                         )}
-                        <button 
+                        <button
                           onClick={() => setViewingStudent(student)}
                           className="bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-900 px-2 py-1 rounded text-xs font-bold transition-colors flex items-center gap-1"
                           title="Profil anzeigen"
                         >
                           <User size={13} /> Profil
                         </button>
-                        <button 
+                        <button
                           onClick={() => handleDeleteStudent(student.id, student.name)}
                           className="text-red-500 hover:text-red-700 p-1 transition-colors"
                           title="Schüler löschen"
@@ -3032,7 +3346,9 @@ export default function Home() {
         <div className="space-y-3 mb-4">
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Hersteller *</label>
+              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">
+                Hersteller *
+              </label>
               <input
                 type="text"
                 placeholder="z. B. Cupra"
@@ -3042,7 +3358,9 @@ export default function Home() {
               />
             </div>
             <div>
-              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Typ *</label>
+              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">
+                Typ *
+              </label>
               <input
                 type="text"
                 placeholder="z. B. Leon"
@@ -3055,26 +3373,34 @@ export default function Home() {
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Farbe</label>
+              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">
+                Farbe
+              </label>
               <select
                 className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs font-bold focus:outline-none focus:border-yellow-600"
                 value={newVehicleColor}
                 onChange={(e) => setNewVehicleColor(e.target.value)}
               >
                 {VEHICLE_COLORS.map((c) => (
-                  <option key={c} value={c}>{c}</option>
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Kraftstoff</label>
+              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">
+                Kraftstoff
+              </label>
               <select
                 className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs font-bold focus:outline-none focus:border-yellow-600"
                 value={newFuelType}
                 onChange={(e) => setNewFuelType(e.target.value)}
               >
                 {FUEL_TYPES.map((f) => (
-                  <option key={f} value={f}>{f}</option>
+                  <option key={f} value={f}>
+                    {f}
+                  </option>
                 ))}
               </select>
             </div>
@@ -3082,19 +3408,25 @@ export default function Home() {
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Getriebe</label>
+              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">
+                Getriebe
+              </label>
               <select
                 className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs font-bold focus:outline-none focus:border-yellow-600"
                 value={newTransmission}
                 onChange={(e) => setNewTransmission(e.target.value)}
               >
                 {TRANSMISSIONS.map((t) => (
-                  <option key={t} value={t}>{t}</option>
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Kennzeichen *</label>
+              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">
+                Kennzeichen *
+              </label>
               <input
                 type="text"
                 placeholder="z. B. LOS-BF 123"
@@ -3114,7 +3446,13 @@ export default function Home() {
         </div>
 
         {vehicleStatus && (
-          <p className={`text-xs font-semibold mb-3 text-center ${vehicleStatus.includes('Fehler') || vehicleStatus.includes('Bitte') ? 'text-red-600' : 'text-green-600'}`}>
+          <p
+            className={`text-xs font-semibold mb-3 text-center ${
+              vehicleStatus.includes("Fehler") || vehicleStatus.includes("Bitte")
+                ? "text-red-600"
+                : "text-green-600"
+            }`}
+          >
             {vehicleStatus}
           </p>
         )}
@@ -3132,7 +3470,9 @@ export default function Home() {
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span
-                      className={`w-3 h-3 rounded-full border shrink-0 ${getVehicleColorSwatch(v.color)}`}
+                      className={`w-3 h-3 rounded-full border shrink-0 ${getVehicleColorSwatch(
+                        v.color
+                      )}`}
                       title={`Farbe: ${v.color}`}
                     />
                     <span className="font-bold text-zinc-900">
@@ -3154,7 +3494,9 @@ export default function Home() {
                 </div>
 
                 <button
-                  onClick={() => handleDeleteVehicle(v.id, `${v.manufacturer} ${v.model_type} (${v.license_plate})`)}
+                  onClick={() =>
+                    handleDeleteVehicle(v.id, `${v.manufacturer} ${v.model_type} (${v.license_plate})`)
+                  }
                   className="text-red-500 hover:text-red-700 p-1 transition-colors shrink-0"
                   title="Fahrzeug löschen"
                 >
@@ -3176,16 +3518,25 @@ export default function Home() {
               KW {currentKW}
             </span>
           </div>
-          
+
           {/* Wochen-Navigation */}
           <div className="flex items-center gap-2 bg-[#f4f2ec] p-1.5 rounded-lg border border-zinc-300">
-            <button onClick={() => setWeekOffset(weekOffset - 1)} className="p-2 hover:bg-zinc-200 rounded text-zinc-700 transition-colors flex items-center gap-1 text-xs font-bold">
+            <button
+              onClick={() => setWeekOffset(weekOffset - 1)}
+              className="p-2 hover:bg-zinc-200 rounded text-zinc-700 transition-colors flex items-center gap-1 text-xs font-bold"
+            >
               <ChevronLeft size={16} /> Vorherige
             </button>
-            <button onClick={() => setWeekOffset(0)} className="px-3 py-1.5 bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-800 rounded text-xs font-bold transition-colors">
+            <button
+              onClick={() => setWeekOffset(0)}
+              className="px-3 py-1.5 bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-800 rounded text-xs font-bold transition-colors"
+            >
               Aktuelle Woche
             </button>
-            <button onClick={() => setWeekOffset(weekOffset + 1)} className="p-2 hover:bg-zinc-200 rounded text-zinc-700 transition-colors flex items-center gap-1 text-xs font-bold">
+            <button
+              onClick={() => setWeekOffset(weekOffset + 1)}
+              className="p-2 hover:bg-zinc-200 rounded text-zinc-700 transition-colors flex items-center gap-1 text-xs font-bold"
+            >
               Nächste <ChevronRight size={16} />
             </button>
           </div>
@@ -3200,14 +3551,14 @@ export default function Home() {
             </div>
 
             {timeSlots.map((slotObj, sIdx) => (
-              <div 
-                key={sIdx} 
+              <div
+                key={sIdx}
                 className={`flex items-center justify-center text-center border-r border-b ${
-                  slotObj.isFullHour 
-                    ? 'bg-[#f0ede6] border-zinc-300 text-zinc-900 font-black text-xs' 
-                    : 'bg-[#faf8f5] border-zinc-200 text-zinc-400 font-normal text-[10px]'
+                  slotObj.isFullHour
+                    ? "bg-[#f0ede6] border-zinc-300 text-zinc-900 font-black text-xs"
+                    : "bg-[#faf8f5] border-zinc-200 text-zinc-400 font-normal text-[10px]"
                 }`}
-                style={{ height: '34px' }}
+                style={{ height: "34px" }}
               >
                 {slotObj.time}
               </div>
@@ -3225,11 +3576,25 @@ export default function Home() {
               const dayAppointments = appointments.filter((apt) => apt.date === dateStr);
               const isToday = formatDateString(new Date()) === dateStr;
 
-              const expiringLicenses = students.filter(student => !student.theory_passed_date && student.license_application_expiry === dateStr);
-              const expiringPractical = students.filter(student => student.theory_passed_date && calculatePracticalExpiry(student.theory_passed_date) === dateStr);
-              const expiringTheories = students.filter(student => student.theory_completion_date && calculateTheoryExpiry(student.theory_completion_date) === dateStr);
-              
-              const hasAnyExpiry = expiringLicenses.length > 0 || expiringPractical.length > 0 || expiringTheories.length > 0;
+              const expiringLicenses = students.filter(
+                (student) =>
+                  !student.theory_passed_date && student.license_application_expiry === dateStr
+              );
+              const expiringPractical = students.filter(
+                (student) =>
+                  student.theory_passed_date &&
+                  calculatePracticalExpiry(student.theory_passed_date) === dateStr
+              );
+              const expiringTheories = students.filter(
+                (student) =>
+                  student.theory_completion_date &&
+                  calculateTheoryExpiry(student.theory_completion_date) === dateStr
+              );
+
+              const hasAnyExpiry =
+                expiringLicenses.length > 0 ||
+                expiringPractical.length > 0 ||
+                expiringTheories.length > 0;
 
               const totalDayMinutes = dayAppointments.reduce(
                 (sum, apt) => sum + getAppointmentStatMinutes(apt),
@@ -3239,29 +3604,56 @@ export default function Home() {
               return (
                 <div key={dIdx} className="flex flex-col">
                   {/* Tageskopf */}
-                  <div className={`text-center py-2 mb-2 rounded border flex flex-col justify-center gap-0.5 ${hasAnyExpiry ? 'bg-red-100 border-red-500' : isToday ? 'bg-yellow-500/20 border-yellow-500/60' : 'bg-[#f0ede6] border-zinc-300'}`} style={{ minHeight: '52px' }}>
+                  <div
+                    className={`text-center py-2 mb-2 rounded border flex flex-col justify-center gap-0.5 ${
+                      hasAnyExpiry
+                        ? "bg-red-100 border-red-500"
+                        : isToday
+                        ? "bg-yellow-500/20 border-yellow-500/60"
+                        : "bg-[#f0ede6] border-zinc-300"
+                    }`}
+                    style={{ minHeight: "52px" }}
+                  >
                     <p className="text-[11px] font-bold text-zinc-500 uppercase leading-tight">
-                      {day.toLocaleDateString('de-DE', { weekday: 'short' })}
+                      {day.toLocaleDateString("de-DE", { weekday: "short" })}
                     </p>
-                    <p className={`text-xs font-black leading-tight ${isToday ? 'text-yellow-800' : 'text-zinc-800'}`}>
-                      {day.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })}
+                    <p
+                      className={`text-xs font-black leading-tight ${
+                        isToday ? "text-yellow-800" : "text-zinc-800"
+                      }`}
+                    >
+                      {day.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })}
                     </p>
-                    
+
                     {expiringLicenses.map((student, sIdx) => (
-                      <span key={`lic-${sIdx}`} className="text-[9px] font-bold text-red-700 bg-red-200 px-1 rounded flex items-center justify-center gap-0.5 truncate" title={`Zulassung läuft ab: ${student.name}`}>
+                      <span
+                        key={`lic-${sIdx}`}
+                        className="text-[9px] font-bold text-red-700 bg-red-200 px-1 rounded flex items-center justify-center gap-0.5 truncate"
+                        title={`Zulassung läuft ab: ${student.name}`}
+                      >
                         <AlertTriangle size={10} className="shrink-0" /> Zulassung: {student.name}
                       </span>
                     ))}
 
                     {expiringPractical.map((student, sIdx) => (
-                      <span key={`prac-${sIdx}`} className="text-[9px] font-bold text-orange-800 bg-orange-200 px-1 rounded flex items-center justify-center gap-0.5 truncate" title={`Theorieprüfung Ablauf (1 Jahr): ${student.name}`}>
-                        <AlertTriangle size={10} className="shrink-0" /> Th.Prüf. Ablauf: {student.name}
+                      <span
+                        key={`prac-${sIdx}`}
+                        className="text-[9px] font-bold text-orange-800 bg-orange-200 px-1 rounded flex items-center justify-center gap-0.5 truncate"
+                        title={`Theorieprüfung Ablauf (1 Jahr): ${student.name}`}
+                      >
+                        <AlertTriangle size={10} className="shrink-0" /> Th.Prüf. Ablauf:{" "}
+                        {student.name}
                       </span>
                     ))}
 
                     {expiringTheories.map((student, sIdx) => (
-                      <span key={`theo-${sIdx}`} className="text-[9px] font-bold text-purple-800 bg-purple-200 px-1 rounded flex items-center justify-center gap-0.5 truncate" title={`Theorieausbildung Ablauf (2 Jahre): ${student.name}`}>
-                        <AlertTriangle size={10} className="shrink-0" /> Th.Ausb. Ablauf: {student.name}
+                      <span
+                        key={`theo-${sIdx}`}
+                        className="text-[9px] font-bold text-purple-800 bg-purple-200 px-1 rounded flex items-center justify-center gap-0.5 truncate"
+                        title={`Theorieausbildung Ablauf (2 Jahre): ${student.name}`}
+                      >
+                        <AlertTriangle size={10} className="shrink-0" /> Th.Ausb. Ablauf:{" "}
+                        {student.name}
                       </span>
                     ))}
                   </div>
@@ -3269,14 +3661,14 @@ export default function Home() {
                   {/* Container für Slots und Termine */}
                   <div className="relative flex flex-col bg-[#faf8f5] border border-zinc-300 rounded">
                     {timeSlots.map((slotObj, sIdx) => (
-                      <div 
-                        key={sIdx} 
+                      <div
+                        key={sIdx}
                         className={`w-full border-b ${
-                          slotObj.isFullHour 
-                            ? 'border-zinc-300 bg-[#f4f2ec]' 
-                            : 'border-zinc-200/80 bg-[#faf8f5]'
+                          slotObj.isFullHour
+                            ? "border-zinc-300 bg-[#f4f2ec]"
+                            : "border-zinc-200/80 bg-[#faf8f5]"
                         }`}
-                        style={{ height: '34px' }}
+                        style={{ height: "34px" }}
                       />
                     ))}
 
@@ -3284,7 +3676,7 @@ export default function Home() {
                       const startMin = timeToMinutes(apt.start_time);
                       const endMin = timeToMinutes(apt.end_time);
 
-                      const startOffsetMin = startMin - (7 * 60);
+                      const startOffsetMin = startMin - 7 * 60;
                       const slotIndex = startOffsetMin / 15;
                       const durationMin = Math.max(15, endMin - startMin);
                       const slotSpan = durationMin / 15;
@@ -3294,7 +3686,9 @@ export default function Home() {
                       const heightPx = slotSpan * 34 - 2;
 
                       const design = getCardDesign(apt.car, apt.drive_type, isCompact);
-                      const linkedVehicle = vehicles.find((v) => String(v.id) === String(apt.vehicle_id));
+                      const linkedVehicle = vehicles.find(
+                        (v) => String(v.id) === String(apt.vehicle_id)
+                      );
                       const plateLabel = apt.license_plate || linkedVehicle?.license_plate;
                       const driveBadgeLabel =
                         apt.drive_type === "Prüfung"
@@ -3314,7 +3708,9 @@ export default function Home() {
                             }}
                           >
                             <div className="flex items-center gap-1 min-w-0">
-                              <span className={`font-bold text-[9px] px-1 rounded shrink-0 ${design.timeTextBg}`}>
+                              <span
+                                className={`font-bold text-[9px] px-1 rounded shrink-0 ${design.timeTextBg}`}
+                              >
                                 {formatTime(apt.start_time)}
                               </span>
                               <span className="font-black text-[11px] truncate">
@@ -3341,10 +3737,14 @@ export default function Home() {
 
                             <div className="hidden group-hover:flex flex-col gap-0.5 absolute left-0 top-full mt-1 bg-zinc-900 text-white text-[10px] p-2 rounded-lg shadow-xl border border-zinc-700 z-40 min-w-[180px] pointer-events-none">
                               <span className="font-bold text-yellow-300">
-                                {formatTime(apt.start_time)} - {formatTime(apt.end_time)} · {apt.students?.name}
+                                {formatTime(apt.start_time)} - {formatTime(apt.end_time)} ·{" "}
+                                {apt.students?.name}
                               </span>
                               <span>{driveBadgeLabel}</span>
-                              <span>🚗 {apt.car}{plateLabel ? ` (${plateLabel})` : ""}</span>
+                              <span>
+                                🚗 {apt.car}
+                                {plateLabel ? ` (${plateLabel})` : ""}
+                              </span>
                               {apt.pickup_location && <span>📍 {apt.pickup_location}</span>}
                             </div>
                           </div>
@@ -3352,41 +3752,65 @@ export default function Home() {
                       }
 
                       return (
-                        <div 
-                          key={apt.id} 
+                        <div
+                          key={apt.id}
                           className={`absolute left-1 right-1 p-2 rounded-lg z-20 overflow-hidden flex flex-col justify-between ${design.borderStyle} ${design.bgStyle}`}
-                          style={{ 
-                            top: `${topPx}px`, 
-                            height: `${heightPx}px` 
+                          style={{
+                            top: `${topPx}px`,
+                            height: `${heightPx}px`,
                           }}
                         >
                           <div>
                             <div className="flex justify-between items-center mb-1">
-                              <span className={`font-bold text-[10px] px-1.5 py-0.5 rounded ${design.timeTextBg}`}>
+                              <span
+                                className={`font-bold text-[10px] px-1.5 py-0.5 rounded ${design.timeTextBg}`}
+                              >
                                 {formatTime(apt.start_time)} - {formatTime(apt.end_time)}
                               </span>
                               <div className="flex items-center gap-1">
-                                <button onClick={() => openEditModal(apt)} className="text-current opacity-70 hover:opacity-100 p-0.5" title="Bearbeiten">
+                                <button
+                                  onClick={() => openEditModal(apt)}
+                                  className="text-current opacity-70 hover:opacity-100 p-0.5"
+                                  title="Bearbeiten"
+                                >
                                   <Pencil size={13} />
                                 </button>
-                                <button onClick={() => handleDelete(apt.id)} className="text-current opacity-70 hover:opacity-100 p-0.5" title="Löschen">
+                                <button
+                                  onClick={() => handleDelete(apt.id)}
+                                  className="text-current opacity-70 hover:opacity-100 p-0.5"
+                                  title="Löschen"
+                                >
                                   <Trash2 size={13} />
                                 </button>
                               </div>
                             </div>
-                            <p className="font-black text-sm truncate tracking-tight">{apt.students?.name}</p>
-                            
+                            <p className="font-black text-sm truncate tracking-tight">
+                              {apt.students?.name}
+                            </p>
+
                             {apt.pickup_location === "Fahrschule" ? (
                               <div className="inline-flex items-center bg-white/90 px-2 py-0.5 rounded mt-1 shadow-sm">
-                                <img src="/logo.png" alt="Fahrschule Logo" className="h-4 object-contain" />
+                                <img
+                                  src="/logo.png"
+                                  alt="Fahrschule Logo"
+                                  className="h-4 object-contain"
+                                />
                               </div>
                             ) : apt.pickup_location === "Bahnhof (Netto)" ? (
                               <div className="inline-flex items-center bg-white/90 px-2 py-0.5 rounded mt-1 shadow-sm">
-                                <img src="/netto.png" alt="Netto Logo" className="h-4 object-contain" />
+                                <img
+                                  src="/netto.png"
+                                  alt="Netto Logo"
+                                  className="h-4 object-contain"
+                                />
                               </div>
                             ) : apt.pickup_location === "Bahnhof (Rewe)" ? (
                               <div className="inline-flex items-center bg-white/90 px-2 py-0.5 rounded mt-1 shadow-sm">
-                                <img src="/rewe.png" alt="Rewe Logo" className="h-4 object-contain" />
+                                <img
+                                  src="/rewe.png"
+                                  alt="Rewe Logo"
+                                  className="h-4 object-contain"
+                                />
                               </div>
                             ) : (
                               apt.pickup_location && (
@@ -3397,11 +3821,14 @@ export default function Home() {
                               )
                             )}
                           </div>
-                          
+
                           <div className="flex flex-wrap gap-1 mt-1">
-                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-black/40 text-white font-bold">{driveBadgeLabel}</span>
                             <span className="text-[9px] px-1.5 py-0.5 rounded bg-black/40 text-white font-bold">
-                              🚗 {apt.car}{plateLabel ? ` (${plateLabel})` : ""}
+                              {driveBadgeLabel}
+                            </span>
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-black/40 text-white font-bold">
+                              🚗 {apt.car}
+                              {plateLabel ? ` (${plateLabel})` : ""}
                             </span>
                           </div>
                         </div>
@@ -3411,10 +3838,13 @@ export default function Home() {
 
                   {/* Fußzeile pro Tag */}
                   <div className="h-12 mt-2 bg-[#f0ede6] border border-zinc-300 rounded flex flex-col items-center justify-center text-center">
-                    <span className="text-[10px] font-bold text-zinc-500 uppercase leading-none">Arbeitszeit</span>
+                    <span className="text-[10px] font-bold text-zinc-500 uppercase leading-none">
+                      Arbeitszeit
+                    </span>
                     <span className="text-xs font-black text-zinc-900 mt-0.5">
                       {totalDayMinutes} Min.
-                      {totalDayMinutes > 0 && ` (${(totalDayMinutes / 60).toFixed(1).replace('.', ',')} Std.)`}
+                      {totalDayMinutes > 0 &&
+                        ` (${(totalDayMinutes / 60).toFixed(1).replace(".", ",")} Std.)`}
                     </span>
                   </div>
                 </div>
@@ -3425,340 +3855,459 @@ export default function Home() {
       </div>
 
       {/* SCHÜLER PROFIL MODAL (ANSICHT) */}
-      {viewingStudent && (() => {
-        const stats = getStudentDrivingStats(viewingStudent.id);
-        const completedAvg = getCompletedPracticeAverage();
-        const uebungDiffMin = stats.uebungMin - completedAvg.avgUebungMin;
-        const studentTf = getStudentTimeframes(viewingStudent);
-        const tfAvgs = getTimeframeAverages();
-        const classBadge = getLicenseClassBadge(viewingStudent.license_class);
-        const isB197 = (viewingStudent.license_class || "Klasse B") === "Klasse B197";
-        const schalterUnits = (stats.schalterTrainingMin / 45).toFixed(1).replace(".0", "").replace(".", ",");
-        const schalterTargetMet = stats.schalterTrainingMin >= 450;
-        const isLinked = Boolean(viewingStudent.user_id);
-        return (
-          <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-            <div className="bg-white max-w-lg w-full p-6 rounded-xl shadow-2xl border border-zinc-300 relative max-h-[90vh] overflow-y-auto">
-              <button onClick={() => setViewingStudent(null)} className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-700 p-1">
-                <X size={20} />
-              </button>
+      {viewingStudent &&
+        (() => {
+          const stats = getStudentDrivingStats(viewingStudent.id);
+          const completedAvg = getCompletedPracticeAverage();
+          const uebungDiffMin = stats.uebungMin - completedAvg.avgUebungMin;
+          const studentTf = getStudentTimeframes(viewingStudent);
+          const tfAvgs = getTimeframeAverages();
+          const classBadge = getLicenseClassBadge(viewingStudent.license_class);
+          const isB197 = (viewingStudent.license_class || "Klasse B") === "Klasse B197";
+          const schalterUnits = (stats.schalterTrainingMin / 45)
+            .toFixed(1)
+            .replace(".0", "")
+            .replace(".", ",");
+          const schalterTargetMet = stats.schalterTrainingMin >= 450;
+          const isLinked = Boolean(viewingStudent.user_id);
+          return (
+            <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+              <div className="bg-white max-w-lg w-full p-6 rounded-xl shadow-2xl border border-zinc-300 relative max-h-[90vh] overflow-y-auto">
+                <button
+                  onClick={() => setViewingStudent(null)}
+                  className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-700 p-1"
+                >
+                  <X size={20} />
+                </button>
 
-              <div className="flex items-center gap-3 mb-5">
-                <div className="w-12 h-12 bg-yellow-500/20 text-yellow-800 rounded-full flex items-center justify-center font-black text-xl">
-                  {viewingStudent.name.charAt(0).toUpperCase()}
+                <div className="flex items-center gap-3 mb-5">
+                  <div className="w-12 h-12 bg-yellow-500/20 text-yellow-800 rounded-full flex items-center justify-center font-black text-xl">
+                    {viewingStudent.name.charAt(0).toUpperCase()}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {viewingStudent.student_number && (
+                        <span className="bg-zinc-800 text-white font-mono text-xs px-2 py-0.5 rounded font-bold">
+                          {formatStudentNumber(viewingStudent.student_number)}
+                        </span>
+                      )}
+                      <h2 className="text-xl font-bold text-zinc-900">{viewingStudent.name}</h2>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 mt-1">
+                      <span
+                        className={`text-xs px-2 py-0.5 rounded-full font-bold ${classBadge.style}`}
+                      >
+                        {classBadge.label}
+                      </span>
+                      {viewingStudent.has_glasses && (
+                        <span className="bg-blue-100 text-blue-800 text-xs px-2 py-0.5 rounded-full font-bold">
+                          👓 Sehhilfe erforderlich
+                        </span>
+                      )}
+                      {viewingStudent.is_completed ? (
+                        <span className="bg-green-100 text-green-800 text-xs px-2 py-0.5 rounded-full font-bold">
+                          ✅ Ausbildung abgeschlossen
+                        </span>
+                      ) : (
+                        <span className="bg-zinc-200 text-zinc-700 text-xs px-2 py-0.5 rounded-full font-bold">
+                          Aktive Ausbildung
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {viewingStudent.student_number && (
-                      <span className="bg-zinc-800 text-white font-mono text-xs px-2 py-0.5 rounded font-bold">
-                        {formatStudentNumber(viewingStudent.student_number)}
+
+                {/* Schüler-Login & Einmal-Einladungslink */}
+                <div className="bg-white p-3 rounded-xl border border-zinc-200 mb-4 flex items-center justify-between gap-2 flex-wrap text-xs">
+                  <div>
+                    <span className="block text-[10px] font-bold text-zinc-500 uppercase">
+                      Persönlicher Schüler-Zugang
+                    </span>
+                    {isLinked ? (
+                      <span className="font-bold text-emerald-700">
+                        🔑 Aktiviert (Schüler hat eigenen Login)
+                      </span>
+                    ) : (
+                      <span className="font-bold text-zinc-700">
+                        Noch nicht registriert (Einmal-Link bereit)
                       </span>
                     )}
-                    <h2 className="text-xl font-bold text-zinc-900">{viewingStudent.name}</h2>
                   </div>
-                  <div className="flex flex-wrap gap-1.5 mt-1">
-                    <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${classBadge.style}`}>
-                      {classBadge.label}
-                    </span>
-                    {viewingStudent.has_glasses && <span className="bg-blue-100 text-blue-800 text-xs px-2 py-0.5 rounded-full font-bold">👓 Sehhilfe erforderlich</span>}
-                    {viewingStudent.is_completed ? (
-                      <span className="bg-green-100 text-green-800 text-xs px-2 py-0.5 rounded-full font-bold">✅ Ausbildung abgeschlossen</span>
-                    ) : (
-                      <span className="bg-zinc-200 text-zinc-700 text-xs px-2 py-0.5 rounded-full font-bold">Aktive Ausbildung</span>
+                  <div className="flex items-center gap-1.5">
+                    {!isLinked && (
+                      <button
+                        type="button"
+                        onClick={() => handleCopyInviteLink(viewingStudent)}
+                        className="bg-zinc-800 hover:bg-zinc-700 text-white font-bold px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1"
+                      >
+                        {copiedInviteId === viewingStudent.id ? (
+                          <>
+                            <Check size={13} className="text-green-400" /> Link kopiert
+                          </>
+                        ) : (
+                          <>
+                            <Link2 size={13} /> Einladungslink kopieren
+                          </>
+                        )}
+                      </button>
                     )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Schüler-Login & Einmal-Einladungslink */}
-              <div className="bg-white p-3 rounded-xl border border-zinc-200 mb-4 flex items-center justify-between gap-2 flex-wrap text-xs">
-                <div>
-                  <span className="block text-[10px] font-bold text-zinc-500 uppercase">Persönlicher Schüler-Zugang</span>
-                  {isLinked ? (
-                    <span className="font-bold text-emerald-700">🔑 Aktiviert (Schüler hat eigenen Login)</span>
-                  ) : (
-                    <span className="font-bold text-zinc-700">Noch nicht registriert (Einmal-Link bereit)</span>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {!isLinked && (
                     <button
                       type="button"
-                      onClick={() => handleCopyInviteLink(viewingStudent)}
-                      className="bg-zinc-800 hover:bg-zinc-700 text-white font-bold px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1"
+                      onClick={() => handleRegenerateInvite(viewingStudent)}
+                      className="bg-zinc-200 hover:bg-zinc-300 text-zinc-800 font-bold px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1"
+                      title="Neuen Einmal-Link erzeugen"
                     >
-                      {copiedInviteId === viewingStudent.id ? (
+                      <RefreshCw size={12} /> Neuer Link
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-4 text-sm bg-[#f7f5f0] p-4 rounded-xl border border-zinc-200">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <span className="block text-[10px] font-bold text-zinc-400 uppercase">
+                        Geburtsdatum
+                      </span>
+                      <p className="font-semibold text-zinc-800">
+                        {formatDateGerman(viewingStudent.birth_date)}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-bold text-zinc-400 uppercase">
+                        Telefon
+                      </span>
+                      <p className="font-semibold text-zinc-800 flex items-center gap-1">
+                        <Phone size={13} /> {viewingStudent.phone || "Nicht angegeben"}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <span className="block text-[10px] font-bold text-zinc-400 uppercase">
+                        E-Mail
+                      </span>
+                      <p className="font-semibold text-zinc-800 flex items-center gap-1">
+                        <Mail size={13} /> {viewingStudent.email || "Nicht angegeben"}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-bold text-zinc-400 uppercase">
+                        Adresse
+                      </span>
+                      <p className="font-semibold text-zinc-800 flex items-center gap-1">
+                        <MapPinned size={13} />
+                        {viewingStudent.street ||
+                        viewingStudent.postal_code ||
+                        viewingStudent.city
+                          ? `${viewingStudent.street || ""}, ${
+                              viewingStudent.postal_code || ""
+                            } ${viewingStudent.city || ""}`
+                          : "Nicht angegeben"}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className="block text-[10px] font-bold text-zinc-400 uppercase">
+                      Arbeitsort / Schule
+                    </span>
+                    <p className="font-semibold text-zinc-800 flex items-center gap-1">
+                      <Building2 size={13} />{" "}
+                      {viewingStudent.school_or_workplace || "Nicht angegeben"}
+                    </p>
+                  </div>
+
+                  {/* Fahrstunden-Übersicht */}
+                  <div className="border-t border-zinc-200 pt-3">
+                    <div className="flex justify-between items-center mb-2 gap-2 flex-wrap">
+                      <span className="block text-[10px] font-bold text-zinc-600 uppercase">
+                        Fahrstunden-Übersicht (à 45 Min.)
+                      </span>
+                      <span className="text-[11px] font-black text-zinc-900 bg-yellow-500/30 px-2 py-0.5 rounded">
+                        Gesamt: {formatLessonUnits(stats.totalMin)}
+                      </span>
+                    </div>
+
+                    {isB197 && (
+                      <div className="bg-purple-50 border border-purple-200 rounded-lg p-2.5 mb-2 text-xs space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-black text-purple-900 uppercase tracking-wide">
+                            B197 Schaltwagen-Nachweis
+                          </span>
+                          {schalterTargetMet && stats.b197AbschlussfahrtDone && (
+                            <span className="bg-green-100 text-green-800 text-[10px] font-bold px-1.5 py-0.5 rounded">
+                              Vollständig ✅
+                            </span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="bg-white p-2 rounded border border-purple-200 flex flex-col">
+                            <span className="text-[10px] font-bold text-zinc-500 uppercase">
+                              Schalter (min. 10×45m)
+                            </span>
+                            <span
+                              className={`font-black mt-0.5 ${
+                                schalterTargetMet ? "text-green-700" : "text-purple-900"
+                              }`}
+                            >
+                              {schalterUnits} / 10 Std. ({stats.schalterTrainingMin} Min.)
+                              {schalterTargetMet ? " ✅" : ""}
+                            </span>
+                          </div>
+                          <div className="bg-white p-2 rounded border border-purple-200 flex flex-col">
+                            <span className="text-[10px] font-bold text-zinc-500 uppercase">
+                              Test-/Abschlussfahrt (15m)
+                            </span>
+                            <span
+                              className={`font-black mt-0.5 ${
+                                stats.b197AbschlussfahrtDone ? "text-green-700" : "text-amber-700"
+                              }`}
+                            >
+                              {stats.b197AbschlussfahrtDone
+                                ? `Absolviert (${stats.b197AbschlussfahrtMin} Min.) ✅`
+                                : stats.b197AbschlussfahrtMin > 0
+                                ? `${stats.b197AbschlussfahrtMin} / 15 Min.`
+                                : "Noch offen"}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="bg-white p-2.5 rounded border border-zinc-200 mb-2 flex items-center justify-between gap-2 text-xs">
+                      {completedAvg.count > 0 ? (
                         <>
-                          <Check size={13} className="text-green-400" /> Link kopiert
+                          <div>
+                            <span className="block text-[10px] font-bold text-zinc-500 uppercase">
+                              Schnitt Übungsstunden ({completedAvg.count} abgeschl.)
+                            </span>
+                            <span className="font-bold text-zinc-800">
+                              {formatLessonUnits(completedAvg.avgUebungMin)}
+                            </span>
+                          </div>
+                          <span
+                            className={`text-[11px] font-black px-2 py-1 rounded ${
+                              Math.round(uebungDiffMin) > 4
+                                ? "bg-amber-100 text-amber-800"
+                                : Math.round(uebungDiffMin) < -4
+                                ? "bg-green-100 text-green-800"
+                                : "bg-zinc-100 text-zinc-700"
+                            }`}
+                            title="Vergleich der Übungsstunden zum Schnitt abgeschlossener Schüler"
+                          >
+                            {formatDiffUnits(uebungDiffMin)}
+                          </span>
                         </>
                       ) : (
-                        <>
-                          <Link2 size={13} /> Einladungslink kopieren
-                        </>
+                        <span className="text-[11px] text-zinc-500">
+                          Noch keine abgeschlossenen Schüler für den Übungsstunden-Schnitt markiert.
+                        </span>
                       )}
-                    </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="bg-white p-2 rounded border border-zinc-200 flex justify-between items-center">
+                        <span className="font-bold text-orange-600">Übung</span>
+                        <span className="font-semibold text-zinc-800">
+                          {formatLessonUnits(stats.uebungMin)}
+                        </span>
+                      </div>
+                      <div className="bg-white p-2 rounded border border-zinc-200 flex justify-between items-center">
+                        <span className="font-bold text-green-600">Überland (5)</span>
+                        <span className="font-semibold text-zinc-800">
+                          {formatLessonUnits(stats.ueberlandMin)}
+                        </span>
+                      </div>
+                      <div className="bg-white p-2 rounded border border-zinc-200 flex justify-between items-center">
+                        <span className="font-bold text-blue-600">Autobahn (4)</span>
+                        <span className="font-semibold text-zinc-800">
+                          {formatLessonUnits(stats.autobahnMin)}
+                        </span>
+                      </div>
+                      <div className="bg-white p-2 rounded border border-zinc-200 flex justify-between items-center">
+                        <span className="font-bold text-yellow-600">Nacht (3)</span>
+                        <span className="font-semibold text-zinc-800">
+                          {formatLessonUnits(stats.nachtMin)}
+                        </span>
+                      </div>
+                    </div>
+                    {stats.pruefungCount > 0 && (
+                      <p className="text-[11px] font-bold text-red-600 mt-1.5">
+                        Praktische Prüfungen (TÜV/DEKRA): {stats.pruefungCount} ({stats.pruefungMin}{" "}
+                        Min. à 55 Min.)
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Zeitlicher Rahmen */}
+                  <div className="border-t border-zinc-200 pt-3">
+                    <div className="flex justify-between items-center mb-2 gap-2 flex-wrap">
+                      <span className="block text-[10px] font-bold text-zinc-600 uppercase flex items-center gap-1">
+                        <Clock size={12} className="text-zinc-500" /> Zeitlicher Rahmen (in Monaten)
+                      </span>
+                      <span className="text-[10px] font-bold text-zinc-500">
+                        Schüler vs. Ø Vergleich
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5 text-xs">
+                      <div className="bg-white p-2 rounded border border-zinc-200 flex items-center justify-between gap-2">
+                        <div>
+                          <span className="font-bold text-zinc-800 block">
+                            1. Theorie-Abschluss → Theorieprüfung
+                          </span>
+                          <span className="text-[10px] text-zinc-500">
+                            Ø Alle mit best. Theorie ({tfAvgs.t1Count}):{" "}
+                            <strong>{formatMonths(tfAvgs.t1Avg)}</strong>
+                          </span>
+                        </div>
+                        <span className="font-black text-zinc-900 bg-[#f4f2ec] px-2 py-1 rounded shrink-0">
+                          {formatMonths(studentTf.theoryToExamMonths)}
+                        </span>
+                      </div>
+
+                      <div className="bg-white p-2 rounded border border-zinc-200 flex items-center justify-between gap-2">
+                        <div>
+                          <span className="font-bold text-zinc-800 block">
+                            2. Erste Fahrstunde → 1. Praxisprüfung
+                          </span>
+                          <span className="text-[10px] text-zinc-500">
+                            Ø Abgeschlossen ({tfAvgs.t2Count}):{" "}
+                            <strong>{formatMonths(tfAvgs.t2Avg)}</strong>
+                            {studentTf.firstLessonDate &&
+                              ` · Start: ${formatDateGerman(studentTf.firstLessonDate)}`}
+                          </span>
+                        </div>
+                        <span className="font-black text-zinc-900 bg-[#f4f2ec] px-2 py-1 rounded shrink-0">
+                          {formatMonths(studentTf.firstDriveToPracticalMonths)}
+                        </span>
+                      </div>
+
+                      <div className="bg-white p-2 rounded border border-zinc-200 flex items-center justify-between gap-2">
+                        <div>
+                          <span className="font-bold text-zinc-800 block">
+                            3. Bürgeramt (Zulassung) → best. Praxisprüfung
+                          </span>
+                          <span className="text-[10px] text-zinc-500">
+                            Ø Abgeschlossen ({tfAvgs.t3Count}):{" "}
+                            <strong>{formatMonths(tfAvgs.t3Avg)}</strong>
+                          </span>
+                        </div>
+                        <span className="font-black text-zinc-900 bg-[#f4f2ec] px-2 py-1 rounded shrink-0">
+                          {formatMonths(studentTf.registrationToPracticalMonths)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Meilensteine & Fristen */}
+                  <div className="border-t border-zinc-200 pt-3 space-y-2">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <span className="block text-[10px] font-bold text-zinc-600 uppercase">
+                          Anmeldung Bürgeramt
+                        </span>
+                        <p className="font-bold text-zinc-900">
+                          {formatDateGerman(viewingStudent.citizen_office_date)}
+                        </p>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] font-bold text-red-600 uppercase">
+                          Zulassung Frist
+                        </span>
+                        <p className="font-bold text-zinc-900">
+                          {formatDateGerman(viewingStudent.license_application_expiry)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <span className="block text-[10px] font-bold text-zinc-600 uppercase">
+                          Theorie-Abschluss
+                        </span>
+                        <p className="font-bold text-zinc-900">
+                          {formatDateGerman(viewingStudent.theory_completion_date)}
+                          {viewingStudent.theory_completion_date && (
+                            <span className="text-purple-700 font-normal block text-[11px]">
+                              Ablauf:{" "}
+                              {formatDateGerman(
+                                calculateTheoryExpiry(viewingStudent.theory_completion_date)
+                              )}
+                            </span>
+                          )}
+                        </p>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] font-bold text-zinc-600 uppercase">
+                          Theorie bestanden
+                        </span>
+                        <p className="font-bold text-zinc-900">
+                          {formatDateGerman(viewingStudent.theory_passed_date)}
+                          {viewingStudent.theory_passed_date && (
+                            <span className="text-orange-700 font-normal block text-[11px]">
+                              Ablauf:{" "}
+                              {formatDateGerman(
+                                calculatePracticalExpiry(viewingStudent.theory_passed_date)
+                              )}
+                            </span>
+                          )}
+                        </p>
+                      </div>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-bold text-green-700 uppercase">
+                        Praxis bestanden
+                      </span>
+                      <p className="font-bold text-zinc-900">
+                        {formatDateGerman(viewingStudent.practical_passed_date)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {viewingStudent.notes && (
+                    <div className="border-t border-zinc-200 pt-3">
+                      <span className="block text-[10px] font-bold text-zinc-400 uppercase">
+                        Notizen
+                      </span>
+                      <p className="text-zinc-700 text-xs mt-1 whitespace-pre-wrap">
+                        {viewingStudent.notes}
+                      </p>
+                    </div>
                   )}
+                </div>
+
+                <div className="flex gap-2 mt-6">
                   <button
-                    type="button"
-                    onClick={() => handleRegenerateInvite(viewingStudent)}
-                    className="bg-zinc-200 hover:bg-zinc-300 text-zinc-800 font-bold px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1"
-                    title="Neuen Einmal-Link erzeugen"
+                    onClick={() => {
+                      const s = viewingStudent;
+                      const { first, last } = splitFullName(s.name);
+                      const { street, number } = splitStreetAndNumber(s.street);
+                      setEditFirstName(first);
+                      setEditLastName(last);
+                      setEditStreetName(street);
+                      setEditHouseNumber(number);
+                      setViewingStudent(null);
+                      setEditStudentProfile({ ...s, license_class: s.license_class || "Klasse B" });
+                    }}
+                    className="w-full bg-yellow-500 hover:bg-yellow-400 text-zinc-950 font-bold py-2.5 rounded-lg text-sm transition-all shadow-md"
                   >
-                    <RefreshCw size={12} /> Neuer Link
+                    Profil bearbeiten
                   </button>
                 </div>
               </div>
-
-              <div className="space-y-4 text-sm bg-[#f7f5f0] p-4 rounded-xl border border-zinc-200">
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <span className="block text-[10px] font-bold text-zinc-400 uppercase">Geburtsdatum</span>
-                    <p className="font-semibold text-zinc-800">{formatDateGerman(viewingStudent.birth_date)}</p>
-                  </div>
-                  <div>
-                    <span className="block text-[10px] font-bold text-zinc-400 uppercase">Telefon</span>
-                    <p className="font-semibold text-zinc-800 flex items-center gap-1"><Phone size={13}/> {viewingStudent.phone || "Nicht angegeben"}</p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <span className="block text-[10px] font-bold text-zinc-400 uppercase">E-Mail</span>
-                    <p className="font-semibold text-zinc-800 flex items-center gap-1"><Mail size={13}/> {viewingStudent.email || "Nicht angegeben"}</p>
-                  </div>
-                  <div>
-                    <span className="block text-[10px] font-bold text-zinc-400 uppercase">Adresse</span>
-                    <p className="font-semibold text-zinc-800 flex items-center gap-1">
-                      <MapPinned size={13}/> 
-                      {viewingStudent.street || viewingStudent.postal_code || viewingStudent.city 
-                        ? `${viewingStudent.street || ''}, ${viewingStudent.postal_code || ''} ${viewingStudent.city || ''}`
-                        : "Nicht angegeben"}
-                    </p>
-                  </div>
-                </div>
-
-                <div>
-                  <span className="block text-[10px] font-bold text-zinc-400 uppercase">Arbeitsort / Schule</span>
-                  <p className="font-semibold text-zinc-800 flex items-center gap-1"><Building2 size={13}/> {viewingStudent.school_or_workplace || "Nicht angegeben"}</p>
-                </div>
-
-                {/* Fahrstunden-Übersicht */}
-                <div className="border-t border-zinc-200 pt-3">
-                  <div className="flex justify-between items-center mb-2 gap-2 flex-wrap">
-                    <span className="block text-[10px] font-bold text-zinc-600 uppercase">Fahrstunden-Übersicht (à 45 Min.)</span>
-                    <span className="text-[11px] font-black text-zinc-900 bg-yellow-500/30 px-2 py-0.5 rounded">
-                      Gesamt: {formatLessonUnits(stats.totalMin)}
-                    </span>
-                  </div>
-
-                  {isB197 && (
-                    <div className="bg-purple-50 border border-purple-200 rounded-lg p-2.5 mb-2 text-xs space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-black text-purple-900 uppercase tracking-wide">
-                          B197 Schaltwagen-Nachweis
-                        </span>
-                        {schalterTargetMet && stats.b197AbschlussfahrtDone && (
-                          <span className="bg-green-100 text-green-800 text-[10px] font-bold px-1.5 py-0.5 rounded">
-                            Vollständig ✅
-                          </span>
-                        )}
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className="bg-white p-2 rounded border border-purple-200 flex flex-col">
-                          <span className="text-[10px] font-bold text-zinc-500 uppercase">Schalter (min. 10×45m)</span>
-                          <span className={`font-black mt-0.5 ${schalterTargetMet ? "text-green-700" : "text-purple-900"}`}>
-                            {schalterUnits} / 10 Std. ({stats.schalterTrainingMin} Min.){schalterTargetMet ? " ✅" : ""}
-                          </span>
-                        </div>
-                        <div className="bg-white p-2 rounded border border-purple-200 flex flex-col">
-                          <span className="text-[10px] font-bold text-zinc-500 uppercase">Test-/Abschlussfahrt (15m)</span>
-                          <span className={`font-black mt-0.5 ${stats.b197AbschlussfahrtDone ? "text-green-700" : "text-amber-700"}`}>
-                            {stats.b197AbschlussfahrtDone
-                              ? `Absolviert (${stats.b197AbschlussfahrtMin} Min.) ✅`
-                              : stats.b197AbschlussfahrtMin > 0
-                              ? `${stats.b197AbschlussfahrtMin} / 15 Min.`
-                              : "Noch offen"}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="bg-white p-2.5 rounded border border-zinc-200 mb-2 flex items-center justify-between gap-2 text-xs">
-                    {completedAvg.count > 0 ? (
-                      <>
-                        <div>
-                          <span className="block text-[10px] font-bold text-zinc-500 uppercase">
-                            Schnitt Übungsstunden ({completedAvg.count} abgeschl.)
-                          </span>
-                          <span className="font-bold text-zinc-800">{formatLessonUnits(completedAvg.avgUebungMin)}</span>
-                        </div>
-                        <span
-                          className={`text-[11px] font-black px-2 py-1 rounded ${
-                            Math.round(uebungDiffMin) > 4
-                              ? "bg-amber-100 text-amber-800"
-                              : Math.round(uebungDiffMin) < -4
-                              ? "bg-green-100 text-green-800"
-                              : "bg-zinc-100 text-zinc-700"
-                          }`}
-                          title="Vergleich der Übungsstunden zum Schnitt abgeschlossener Schüler"
-                        >
-                          {formatDiffUnits(uebungDiffMin)}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="text-[11px] text-zinc-500">
-                        Noch keine abgeschlossenen Schüler für den Übungsstunden-Schnitt markiert.
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="bg-white p-2 rounded border border-zinc-200 flex justify-between items-center">
-                      <span className="font-bold text-orange-600">Übung</span>
-                      <span className="font-semibold text-zinc-800">{formatLessonUnits(stats.uebungMin)}</span>
-                    </div>
-                    <div className="bg-white p-2 rounded border border-zinc-200 flex justify-between items-center">
-                      <span className="font-bold text-green-600">Überland (5)</span>
-                      <span className="font-semibold text-zinc-800">{formatLessonUnits(stats.ueberlandMin)}</span>
-                    </div>
-                    <div className="bg-white p-2 rounded border border-zinc-200 flex justify-between items-center">
-                      <span className="font-bold text-blue-600">Autobahn (4)</span>
-                      <span className="font-semibold text-zinc-800">{formatLessonUnits(stats.autobahnMin)}</span>
-                    </div>
-                    <div className="bg-white p-2 rounded border border-zinc-200 flex justify-between items-center">
-                      <span className="font-bold text-yellow-600">Nacht (3)</span>
-                      <span className="font-semibold text-zinc-800">{formatLessonUnits(stats.nachtMin)}</span>
-                    </div>
-                  </div>
-                  {stats.pruefungCount > 0 && (
-                    <p className="text-[11px] font-bold text-red-600 mt-1.5">
-                      Praktische Prüfungen (TÜV/DEKRA): {stats.pruefungCount} ({stats.pruefungMin} Min. à 55 Min.)
-                    </p>
-                  )}
-                </div>
-
-                {/* Zeitlicher Rahmen */}
-                <div className="border-t border-zinc-200 pt-3">
-                  <div className="flex justify-between items-center mb-2 gap-2 flex-wrap">
-                    <span className="block text-[10px] font-bold text-zinc-600 uppercase flex items-center gap-1">
-                      <Clock size={12} className="text-zinc-500" /> Zeitlicher Rahmen (in Monaten)
-                    </span>
-                    <span className="text-[10px] font-bold text-zinc-500">
-                      Schüler vs. Ø Vergleich
-                    </span>
-                  </div>
-
-                  <div className="space-y-1.5 text-xs">
-                    <div className="bg-white p-2 rounded border border-zinc-200 flex items-center justify-between gap-2">
-                      <div>
-                        <span className="font-bold text-zinc-800 block">1. Theorie-Abschluss → Theorieprüfung</span>
-                        <span className="text-[10px] text-zinc-500">
-                          Ø Alle mit best. Theorie ({tfAvgs.t1Count}): <strong>{formatMonths(tfAvgs.t1Avg)}</strong>
-                        </span>
-                      </div>
-                      <span className="font-black text-zinc-900 bg-[#f4f2ec] px-2 py-1 rounded shrink-0">
-                        {formatMonths(studentTf.theoryToExamMonths)}
-                      </span>
-                    </div>
-
-                    <div className="bg-white p-2 rounded border border-zinc-200 flex items-center justify-between gap-2">
-                      <div>
-                        <span className="font-bold text-zinc-800 block">2. Erste Fahrstunde → 1. Praxisprüfung</span>
-                        <span className="text-[10px] text-zinc-500">
-                          Ø Abgeschlossen ({tfAvgs.t2Count}): <strong>{formatMonths(tfAvgs.t2Avg)}</strong>
-                          {studentTf.firstLessonDate && ` · Start: ${formatDateGerman(studentTf.firstLessonDate)}`}
-                        </span>
-                      </div>
-                      <span className="font-black text-zinc-900 bg-[#f4f2ec] px-2 py-1 rounded shrink-0">
-                        {formatMonths(studentTf.firstDriveToPracticalMonths)}
-                      </span>
-                    </div>
-
-                    <div className="bg-white p-2 rounded border border-zinc-200 flex items-center justify-between gap-2">
-                      <div>
-                        <span className="font-bold text-zinc-800 block">3. Bürgeramt (Zulassung) → best. Praxisprüfung</span>
-                        <span className="text-[10px] text-zinc-500">
-                          Ø Abgeschlossen ({tfAvgs.t3Count}): <strong>{formatMonths(tfAvgs.t3Avg)}</strong>
-                        </span>
-                      </div>
-                      <span className="font-black text-zinc-900 bg-[#f4f2ec] px-2 py-1 rounded shrink-0">
-                        {formatMonths(studentTf.registrationToPracticalMonths)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Meilensteine & Fristen */}
-                <div className="border-t border-zinc-200 pt-3 space-y-2">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <span className="block text-[10px] font-bold text-zinc-600 uppercase">Anmeldung Bürgeramt</span>
-                      <p className="font-bold text-zinc-900">{formatDateGerman(viewingStudent.citizen_office_date)}</p>
-                    </div>
-                    <div>
-                      <span className="block text-[10px] font-bold text-red-600 uppercase">Zulassung Frist</span>
-                      <p className="font-bold text-zinc-900">{formatDateGerman(viewingStudent.license_application_expiry)}</p>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <span className="block text-[10px] font-bold text-zinc-600 uppercase">Theorie-Abschluss</span>
-                      <p className="font-bold text-zinc-900">
-                        {formatDateGerman(viewingStudent.theory_completion_date)} 
-                        {viewingStudent.theory_completion_date && <span className="text-purple-700 font-normal block text-[11px]">Ablauf: {formatDateGerman(calculateTheoryExpiry(viewingStudent.theory_completion_date))}</span>}
-                      </p>
-                    </div>
-                    <div>
-                      <span className="block text-[10px] font-bold text-zinc-600 uppercase">Theorie bestanden</span>
-                      <p className="font-bold text-zinc-900">
-                        {formatDateGerman(viewingStudent.theory_passed_date)}
-                        {viewingStudent.theory_passed_date && <span className="text-orange-700 font-normal block text-[11px]">Ablauf: {formatDateGerman(calculatePracticalExpiry(viewingStudent.theory_passed_date))}</span>}
-                      </p>
-                    </div>
-                  </div>
-                  <div>
-                    <span className="block text-[10px] font-bold text-green-700 uppercase">Praxis bestanden</span>
-                    <p className="font-bold text-zinc-900">{formatDateGerman(viewingStudent.practical_passed_date)}</p>
-                  </div>
-                </div>
-
-                {viewingStudent.notes && (
-                  <div className="border-t border-zinc-200 pt-3">
-                    <span className="block text-[10px] font-bold text-zinc-400 uppercase">Notizen</span>
-                    <p className="text-zinc-700 text-xs mt-1 whitespace-pre-wrap">{viewingStudent.notes}</p>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex gap-2 mt-6">
-                <button 
-                  onClick={() => {
-                    const s = viewingStudent;
-                    const { first, last } = splitFullName(s.name);
-                    const { street, number } = splitStreetAndNumber(s.street);
-                    setEditFirstName(first);
-                    setEditLastName(last);
-                    setEditStreetName(street);
-                    setEditHouseNumber(number);
-                    setViewingStudent(null);
-                    setEditStudentProfile({ ...s, license_class: s.license_class || "Klasse B" });
-                  }} 
-                  className="w-full bg-yellow-500 hover:bg-yellow-400 text-zinc-950 font-bold py-2.5 rounded-lg text-sm transition-all shadow-md"
-                >
-                  Profil bearbeiten
-                </button>
-              </div>
             </div>
-          </div>
-        );
-      })()}
+          );
+        })()}
 
       {/* SCHÜLER PROFIL BEARBEITEN MODAL */}
       {editStudentProfile && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white max-w-md w-full p-6 rounded-xl shadow-2xl border border-zinc-300 relative">
-            <button onClick={() => setEditStudentProfile(null)} className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-700 p-1">
+            <button
+              onClick={() => setEditStudentProfile(null)}
+              className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-700 p-1"
+            >
               <X size={20} />
             </button>
 
@@ -3777,55 +4326,74 @@ export default function Home() {
             <div className="space-y-3 max-h-[70vh] overflow-y-auto pr-1">
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[10px] font-bold text-zinc-500 uppercase">Vorname</label>
-                  <input 
-                    type="text" 
+                  <label className="block text-[10px] font-bold text-zinc-500 uppercase">
+                    Vorname
+                  </label>
+                  <input
+                    type="text"
                     className="w-full bg-[#f4f2ec] border border-zinc-300 rounded py-2 px-3 text-zinc-800 text-sm font-bold"
-                    value={editFirstName} 
+                    value={editFirstName}
                     onChange={(e) => setEditFirstName(e.target.value)}
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-zinc-500 uppercase">Nachname</label>
-                  <input 
-                    type="text" 
+                  <label className="block text-[10px] font-bold text-zinc-500 uppercase">
+                    Nachname
+                  </label>
+                  <input
+                    type="text"
                     className="w-full bg-[#f4f2ec] border border-zinc-300 rounded py-2 px-3 text-zinc-800 text-sm font-bold"
-                    value={editLastName} 
+                    value={editLastName}
                     onChange={(e) => setEditLastName(e.target.value)}
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold text-zinc-500 uppercase">Führerscheinklasse</label>
+                <label className="block text-[10px] font-bold text-zinc-500 uppercase">
+                  Führerscheinklasse
+                </label>
                 <select
                   className="w-full bg-[#f4f2ec] border border-zinc-300 rounded py-2 px-3 text-zinc-800 text-xs font-bold"
                   value={editStudentProfile.license_class || "Klasse B"}
-                  onChange={(e) => setEditStudentProfile({ ...editStudentProfile, license_class: e.target.value })}
+                  onChange={(e) =>
+                    setEditStudentProfile({ ...editStudentProfile, license_class: e.target.value })
+                  }
                 >
                   {LICENSE_CLASSES.map((cls) => (
-                    <option key={cls} value={cls}>{cls}</option>
+                    <option key={cls} value={cls}>
+                      {cls}
+                    </option>
                   ))}
                 </select>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[10px] font-bold text-zinc-500 uppercase">Geburtsdatum</label>
-                  <input 
-                    type="date" 
+                  <label className="block text-[10px] font-bold text-zinc-500 uppercase">
+                    Geburtsdatum
+                  </label>
+                  <input
+                    type="date"
                     className="w-full bg-[#f4f2ec] border border-zinc-300 rounded py-2 px-2 text-zinc-800 text-xs"
-                    value={editStudentProfile.birth_date || ""} 
-                    onChange={(e) => setEditStudentProfile({...editStudentProfile, birth_date: e.target.value})}
+                    value={editStudentProfile.birth_date || ""}
+                    onChange={(e) =>
+                      setEditStudentProfile({ ...editStudentProfile, birth_date: e.target.value })
+                    }
                   />
                 </div>
                 <div className="flex items-center pt-4">
                   <label className="flex items-center gap-2 cursor-pointer">
-                    <input 
-                      type="checkbox" 
+                    <input
+                      type="checkbox"
                       className="w-4 h-4 text-yellow-600 rounded"
-                      checked={editStudentProfile.has_glasses || false} 
-                      onChange={(e) => setEditStudentProfile({...editStudentProfile, has_glasses: e.target.checked})}
+                      checked={editStudentProfile.has_glasses || false}
+                      onChange={(e) =>
+                        setEditStudentProfile({
+                          ...editStudentProfile,
+                          has_glasses: e.target.checked,
+                        })
+                      }
                     />
                     <span className="text-xs font-bold text-zinc-700">Sehhilfe</span>
                   </label>
@@ -3833,31 +4401,40 @@ export default function Home() {
               </div>
 
               <label className="flex items-center gap-2 bg-[#f4f2ec] border border-zinc-300 rounded px-3 py-2 cursor-pointer">
-                <input 
-                  type="checkbox" 
+                <input
+                  type="checkbox"
                   className="w-4 h-4 text-green-600 rounded"
-                  checked={editStudentProfile.is_completed || false} 
-                  onChange={(e) => setEditStudentProfile({...editStudentProfile, is_completed: e.target.checked})}
+                  checked={editStudentProfile.is_completed || false}
+                  onChange={(e) =>
+                    setEditStudentProfile({
+                      ...editStudentProfile,
+                      is_completed: e.target.checked,
+                    })
+                  }
                 />
                 <span className="text-xs font-bold text-zinc-700">Ausbildung abgeschlossen</span>
               </label>
 
               <div className="grid grid-cols-3 gap-2">
                 <div className="col-span-2">
-                  <label className="block text-[10px] font-bold text-zinc-500 uppercase">Straße</label>
-                  <input 
-                    type="text" 
+                  <label className="block text-[10px] font-bold text-zinc-500 uppercase">
+                    Straße
+                  </label>
+                  <input
+                    type="text"
                     className="w-full bg-[#f4f2ec] border border-zinc-300 rounded py-2 px-3 text-zinc-800 text-xs"
-                    value={editStreetName} 
+                    value={editStreetName}
                     onChange={(e) => setEditStreetName(e.target.value)}
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-zinc-500 uppercase">Hausnr.</label>
-                  <input 
-                    type="text" 
+                  <label className="block text-[10px] font-bold text-zinc-500 uppercase">
+                    Hausnr.
+                  </label>
+                  <input
+                    type="text"
                     className="w-full bg-[#f4f2ec] border border-zinc-300 rounded py-2 px-3 text-zinc-800 text-xs"
-                    value={editHouseNumber} 
+                    value={editHouseNumber}
                     onChange={(e) => setEditHouseNumber(e.target.value)}
                   />
                 </div>
@@ -3866,51 +4443,70 @@ export default function Home() {
               <div className="grid grid-cols-3 gap-2">
                 <div>
                   <label className="block text-[10px] font-bold text-zinc-500 uppercase">PLZ</label>
-                  <input 
-                    type="text" 
+                  <input
+                    type="text"
                     className="w-full bg-[#f4f2ec] border border-zinc-300 rounded py-2 px-2 text-zinc-800 text-xs"
-                    value={editStudentProfile.postal_code || ""} 
-                    onChange={(e) => setEditStudentProfile({...editStudentProfile, postal_code: e.target.value})}
+                    value={editStudentProfile.postal_code || ""}
+                    onChange={(e) =>
+                      setEditStudentProfile({ ...editStudentProfile, postal_code: e.target.value })
+                    }
                   />
                 </div>
                 <div className="col-span-2">
                   <label className="block text-[10px] font-bold text-zinc-500 uppercase">Ort</label>
-                  <input 
-                    type="text" 
+                  <input
+                    type="text"
                     className="w-full bg-[#f4f2ec] border border-zinc-300 rounded py-2 px-2 text-zinc-800 text-xs"
-                    value={editStudentProfile.city || ""} 
-                    onChange={(e) => setEditStudentProfile({...editStudentProfile, city: e.target.value})}
+                    value={editStudentProfile.city || ""}
+                    onChange={(e) =>
+                      setEditStudentProfile({ ...editStudentProfile, city: e.target.value })
+                    }
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold text-zinc-500 uppercase">Arbeitsort / Schule</label>
-                <input 
-                  type="text" 
+                <label className="block text-[10px] font-bold text-zinc-500 uppercase">
+                  Arbeitsort / Schule
+                </label>
+                <input
+                  type="text"
                   className="w-full bg-[#f4f2ec] border border-zinc-300 rounded py-2 px-3 text-zinc-800 text-xs"
-                  value={editStudentProfile.school_or_workplace || ""} 
-                  onChange={(e) => setEditStudentProfile({...editStudentProfile, school_or_workplace: e.target.value})}
+                  value={editStudentProfile.school_or_workplace || ""}
+                  onChange={(e) =>
+                    setEditStudentProfile({
+                      ...editStudentProfile,
+                      school_or_workplace: e.target.value,
+                    })
+                  }
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[10px] font-bold text-zinc-500 uppercase">Telefon</label>
-                  <input 
-                    type="text" 
+                  <label className="block text-[10px] font-bold text-zinc-500 uppercase">
+                    Telefon
+                  </label>
+                  <input
+                    type="text"
                     className="w-full bg-[#f4f2ec] border border-zinc-300 rounded py-2 px-2 text-zinc-800 text-xs"
-                    value={editStudentProfile.phone || ""} 
-                    onChange={(e) => setEditStudentProfile({...editStudentProfile, phone: e.target.value})}
+                    value={editStudentProfile.phone || ""}
+                    onChange={(e) =>
+                      setEditStudentProfile({ ...editStudentProfile, phone: e.target.value })
+                    }
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-zinc-500 uppercase">E-Mail</label>
-                  <input 
-                    type="email" 
+                  <label className="block text-[10px] font-bold text-zinc-500 uppercase">
+                    E-Mail
+                  </label>
+                  <input
+                    type="email"
                     className="w-full bg-[#f4f2ec] border border-zinc-300 rounded py-2 px-2 text-zinc-800 text-xs"
-                    value={editStudentProfile.email || ""} 
-                    onChange={(e) => setEditStudentProfile({...editStudentProfile, email: e.target.value})}
+                    value={editStudentProfile.email || ""}
+                    onChange={(e) =>
+                      setEditStudentProfile({ ...editStudentProfile, email: e.target.value })
+                    }
                   />
                 </div>
               </div>
@@ -3918,73 +4514,112 @@ export default function Home() {
               <div className="space-y-2 bg-[#f7f5f0] p-2 rounded border border-zinc-200">
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[10px] font-bold text-zinc-600 uppercase">Anmeldung Bürgeramt</label>
-                    <input 
-                      type="date" 
+                    <label className="block text-[10px] font-bold text-zinc-600 uppercase">
+                      Anmeldung Bürgeramt
+                    </label>
+                    <input
+                      type="date"
                       className="w-full bg-white border border-zinc-300 rounded py-1 px-1 text-zinc-800 text-xs mt-1"
-                      value={editStudentProfile.citizen_office_date || ""} 
-                      onChange={(e) => setEditStudentProfile({...editStudentProfile, citizen_office_date: e.target.value})}
+                      value={editStudentProfile.citizen_office_date || ""}
+                      onChange={(e) =>
+                        setEditStudentProfile({
+                          ...editStudentProfile,
+                          citizen_office_date: e.target.value,
+                        })
+                      }
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-red-600 uppercase">Zulassung bis</label>
-                    <input 
-                      type="date" 
+                    <label className="block text-[10px] font-bold text-red-600 uppercase">
+                      Zulassung bis
+                    </label>
+                    <input
+                      type="date"
                       className="w-full bg-white border border-zinc-300 rounded py-1 px-1 text-zinc-800 text-xs mt-1"
-                      value={editStudentProfile.license_application_expiry || ""} 
-                      onChange={(e) => setEditStudentProfile({...editStudentProfile, license_application_expiry: e.target.value})}
+                      value={editStudentProfile.license_application_expiry || ""}
+                      onChange={(e) =>
+                        setEditStudentProfile({
+                          ...editStudentProfile,
+                          license_application_expiry: e.target.value,
+                        })
+                      }
                     />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[10px] font-bold text-zinc-600 uppercase">Theorie-Abschluss</label>
-                    <input 
-                      type="date" 
+                    <label className="block text-[10px] font-bold text-zinc-600 uppercase">
+                      Theorie-Abschluss
+                    </label>
+                    <input
+                      type="date"
                       className="w-full bg-white border border-zinc-300 rounded py-1 px-1 text-zinc-800 text-xs mt-1"
-                      value={editStudentProfile.theory_completion_date || ""} 
-                      onChange={(e) => setEditStudentProfile({...editStudentProfile, theory_completion_date: e.target.value})}
+                      value={editStudentProfile.theory_completion_date || ""}
+                      onChange={(e) =>
+                        setEditStudentProfile({
+                          ...editStudentProfile,
+                          theory_completion_date: e.target.value,
+                        })
+                      }
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-zinc-600 uppercase">Theorie bestanden</label>
-                    <input 
-                      type="date" 
+                    <label className="block text-[10px] font-bold text-zinc-600 uppercase">
+                      Theorie bestanden
+                    </label>
+                    <input
+                      type="date"
                       className="w-full bg-white border border-zinc-300 rounded py-1 px-1 text-zinc-800 text-xs mt-1"
-                      value={editStudentProfile.theory_passed_date || ""} 
-                      onChange={(e) => setEditStudentProfile({...editStudentProfile, theory_passed_date: e.target.value})}
+                      value={editStudentProfile.theory_passed_date || ""}
+                      onChange={(e) =>
+                        setEditStudentProfile({
+                          ...editStudentProfile,
+                          theory_passed_date: e.target.value,
+                        })
+                      }
                     />
                   </div>
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-green-700 uppercase">Praxis bestanden</label>
-                  <input 
-                    type="date" 
+                  <label className="block text-[10px] font-bold text-green-700 uppercase">
+                    Praxis bestanden
+                  </label>
+                  <input
+                    type="date"
                     className="w-full bg-white border border-zinc-300 rounded py-1 px-1 text-zinc-800 text-xs mt-1"
-                    value={editStudentProfile.practical_passed_date || ""} 
-                    onChange={(e) => setEditStudentProfile({...editStudentProfile, practical_passed_date: e.target.value})}
+                    value={editStudentProfile.practical_passed_date || ""}
+                    onChange={(e) =>
+                      setEditStudentProfile({
+                        ...editStudentProfile,
+                        practical_passed_date: e.target.value,
+                      })
+                    }
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold text-zinc-500 uppercase">Notizen</label>
-                <textarea 
+                <label className="block text-[10px] font-bold text-zinc-500 uppercase">
+                  Notizen
+                </label>
+                <textarea
                   className="w-full bg-[#f4f2ec] border border-zinc-300 rounded py-2 px-3 text-zinc-800 text-xs resize-none h-16"
-                  value={editStudentProfile.notes || ""} 
-                  onChange={(e) => setEditStudentProfile({...editStudentProfile, notes: e.target.value})}
+                  value={editStudentProfile.notes || ""}
+                  onChange={(e) =>
+                    setEditStudentProfile({ ...editStudentProfile, notes: e.target.value })
+                  }
                 />
               </div>
 
               <div className="flex gap-2 pt-3">
-                <button 
-                  onClick={() => setEditStudentProfile(null)} 
+                <button
+                  onClick={() => setEditStudentProfile(null)}
                   className="flex-1 bg-zinc-200 hover:bg-zinc-300 text-zinc-800 font-bold py-2 rounded-lg text-sm"
                 >
                   Abbrechen
                 </button>
-                <button 
-                  onClick={handleUpdateStudentProfile} 
+                <button
+                  onClick={handleUpdateStudentProfile}
                   className="flex-1 bg-yellow-500 hover:bg-yellow-400 text-zinc-950 font-bold py-2 rounded-lg text-sm shadow-md"
                 >
                   Speichern
@@ -3999,7 +4634,10 @@ export default function Home() {
       {editingApt && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white max-w-md w-full p-6 rounded-xl shadow-2xl border border-zinc-300 relative">
-            <button onClick={() => setEditingApt(null)} className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-700 p-1">
+            <button
+              onClick={() => setEditingApt(null)}
+              className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-700 p-1"
+            >
               <X size={20} />
             </button>
 
@@ -4010,8 +4648,10 @@ export default function Home() {
 
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase tracking-wide">Schüler</label>
-                <select 
+                <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase tracking-wide">
+                  Schüler
+                </label>
+                <select
                   className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm focus:outline-none focus:border-yellow-600"
                   value={editStudentId}
                   onChange={(e) => handleSelectEditStudentForAppointment(e.target.value)}
@@ -4027,9 +4667,12 @@ export default function Home() {
 
               <div>
                 <div className="flex justify-between items-center mb-1">
-                  <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wide">Fahrzeug (Kennzeichen)</label>
+                  <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wide">
+                    Fahrzeug (Kennzeichen)
+                  </label>
                   {editStudentObj && (
                     <span className="text-[10px] font-bold text-zinc-500">
+                      {editStudentObj.license_class || "Klasse B"}:{" "}
                       {allowedCarsForEdit.length === 2
                         ? "Automatik & Schalter"
                         : `nur ${allowedCarsForEdit[0]}`}
@@ -4037,7 +4680,7 @@ export default function Home() {
                   )}
                 </div>
                 {matchingVehiclesForEdit.length > 0 ? (
-                  <select 
+                  <select
                     className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm focus:outline-none focus:border-yellow-600 font-medium"
                     value={
                       matchingVehiclesForEdit.some((v) => String(v.id) === String(editVehicleId))
@@ -4053,22 +4696,26 @@ export default function Home() {
                     ))}
                   </select>
                 ) : (
-                  <select 
+                  <select
                     className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm focus:outline-none focus:border-yellow-600 disabled:opacity-70"
                     value={allowedCarsForEdit.includes(editCar) ? editCar : allowedCarsForEdit[0]}
                     disabled={Boolean(editStudentObj && allowedCarsForEdit.length === 1)}
                     onChange={(e) => setEditCar(e.target.value as "Automatik" | "Schalter")}
                   >
                     {allowedCarsForEdit.map((c) => (
-                      <option key={c} value={c}>{c} (kein Fahrzeug angelegt)</option>
+                      <option key={c} value={c}>
+                        {c} (kein Fahrzeug angelegt)
+                      </option>
                     ))}
                   </select>
                 )}
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase tracking-wide">Art der Fahrt</label>
-                <select 
+                <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase tracking-wide">
+                  Art der Fahrt
+                </label>
+                <select
                   className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm focus:outline-none focus:border-yellow-600"
                   value={editDriveType}
                   onChange={(e) => handleEditDriveTypeChange(e.target.value)}
@@ -4077,22 +4724,34 @@ export default function Home() {
                   <option value="Überlandfahrt">Überlandfahrt (Sonderfahrt)</option>
                   <option value="Autobahnfahrt">Autobahnfahrt (Sonderfahrt)</option>
                   <option value="Nachtfahrt">Nachtfahrt (Sonderfahrt)</option>
-                  <option value="Abschlussfahrt B197">B197 Schalt-Testfahrt / Abschlussfahrt (15 Min. – keine TÜV-Prüfung)</option>
-                  <option value="Prüfung">Praktische Prüfung (TÜV / DEKRA – 55 Min. / 60 Min. Slot)</option>
+                  <option value="Abschlussfahrt B197">
+                    B197 Schalt-Testfahrt / Abschlussfahrt (15 Min. – keine TÜV-Prüfung)
+                  </option>
+                  <option value="Prüfung">
+                    Praktische Prüfung (TÜV / DEKRA – 55 Min. / 60 Min. Slot)
+                  </option>
                 </select>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase tracking-wide">Startpunkt / Abholort</label>
+                <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase tracking-wide">
+                  Startpunkt / Abholort
+                </label>
                 <div className="relative flex items-center bg-[#f4f2ec] border border-zinc-300 rounded-lg px-3 py-2">
                   <div className="w-8 h-6 flex items-center justify-center mr-2 shrink-0 bg-white rounded border border-zinc-200 overflow-hidden">
-                    <img 
-                      src={editPickupLocation === "Bahnhof (Netto)" ? "/netto.png" : editPickupLocation === "Bahnhof (Rewe)" ? "/rewe.png" : "/logo.png"} 
-                      alt="Symbol" 
+                    <img
+                      src={
+                        editPickupLocation === "Bahnhof (Netto)"
+                          ? "/netto.png"
+                          : editPickupLocation === "Bahnhof (Rewe)"
+                          ? "/rewe.png"
+                          : "/logo.png"
+                      }
+                      alt="Symbol"
                       className="max-h-5 max-w-7 object-contain"
                     />
                   </div>
-                  <select 
+                  <select
                     className="w-full bg-transparent text-zinc-800 appearance-none focus:outline-none font-medium text-sm cursor-pointer"
                     value={editPickupLocation}
                     onChange={(e) => setEditPickupLocation(e.target.value)}
@@ -4105,9 +4764,11 @@ export default function Home() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase tracking-wide">Datum</label>
-                <input 
-                  type="date" 
+                <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase tracking-wide">
+                  Datum
+                </label>
+                <input
+                  type="date"
                   className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm focus:outline-none focus:border-yellow-600"
                   value={editDate}
                   onChange={(e) => setEditDate(e.target.value)}
@@ -4120,32 +4781,72 @@ export default function Home() {
                     Von {editDriveType === "Prüfung" ? "(5 Min.)" : ""}
                   </label>
                   <div className="grid grid-cols-2 gap-1">
-                    <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-1 text-zinc-800 text-xs" value={editStartHour} onChange={(e) => handleEditStartHourChange(e.target.value)}>
-                      {hours.map((h) => <option key={h} value={h}>{h}</option>)}
+                    <select
+                      className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-1 text-zinc-800 text-xs"
+                      value={editStartHour}
+                      onChange={(e) => handleEditStartHourChange(e.target.value)}
+                    >
+                      {hours.map((h) => (
+                        <option key={h} value={h}>
+                          {h}
+                        </option>
+                      ))}
                     </select>
-                    <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-1 text-zinc-800 text-xs text-center" value={editStartMinute} onChange={(e) => handleEditStartMinuteChange(e.target.value)}>
-                      {editMinuteOptions.map((m) => <option key={m} value={m}>{m}</option>)}
+                    <select
+                      className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-1 text-zinc-800 text-xs text-center"
+                      value={editStartMinute}
+                      onChange={(e) => handleEditStartMinuteChange(e.target.value)}
+                    >
+                      {editMinuteOptions.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase tracking-wide">Bis</label>
+                  <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase tracking-wide">
+                    Bis
+                  </label>
                   <div className="grid grid-cols-2 gap-1">
-                    <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-1 text-zinc-800 text-xs" value={editEndHour} onChange={(e) => setEditEndHour(e.target.value)}>
-                      {hours.map((h) => <option key={h} value={h}>{h}</option>)}
+                    <select
+                      className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-1 text-zinc-800 text-xs"
+                      value={editEndHour}
+                      onChange={(e) => setEditEndHour(e.target.value)}
+                    >
+                      {hours.map((h) => (
+                        <option key={h} value={h}>
+                          {h}
+                        </option>
+                      ))}
                     </select>
-                    <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-1 text-zinc-800 text-xs text-center" value={editEndMinute} onChange={(e) => setEditEndMinute(e.target.value)}>
-                      {editMinuteOptions.map((m) => <option key={m} value={m}>{m}</option>)}
+                    <select
+                      className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-1 text-zinc-800 text-xs text-center"
+                      value={editEndMinute}
+                      onChange={(e) => setEditEndMinute(e.target.value)}
+                    >
+                      {editMinuteOptions.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
               </div>
 
               <div className="flex gap-2 mt-6">
-                <button onClick={() => setEditingApt(null)} className="flex-1 bg-zinc-200 hover:bg-zinc-300 text-zinc-800 font-bold py-2.5 rounded-lg text-sm">
+                <button
+                  onClick={() => setEditingApt(null)}
+                  className="flex-1 bg-zinc-200 hover:bg-zinc-300 text-zinc-800 font-bold py-2.5 rounded-lg text-sm"
+                >
                   Abbrechen
                 </button>
-                <button onClick={handleUpdate} className="flex-1 bg-yellow-500 hover:bg-yellow-400 text-zinc-950 font-bold py-2.5 rounded-lg text-sm shadow-md">
+                <button
+                  onClick={handleUpdate}
+                  className="flex-1 bg-yellow-500 hover:bg-yellow-400 text-zinc-950 font-bold py-2.5 rounded-lg text-sm shadow-md"
+                >
                   Änderungen speichern
                 </button>
               </div>
@@ -4153,7 +4854,6 @@ export default function Home() {
           </div>
         </div>
       )}
-
     </div>
   );
 }
