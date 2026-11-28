@@ -32,6 +32,7 @@ export default function Home() {
   const [newEmail, setNewEmail] = useState("");
   const [newBirthDate, setNewBirthDate] = useState("");
   const [newHasGlasses, setNewHasGlasses] = useState(false);
+  const [newIsCompleted, setNewIsCompleted] = useState(false);
   const [newTheoryCompletion, setNewTheoryCompletion] = useState("");
   const [newTheoryPassedDate, setNewTheoryPassedDate] = useState("");
   const [newLicenseExpiry, setNewLicenseExpiry] = useState("");
@@ -221,6 +222,7 @@ export default function Home() {
       email: newEmail.trim() || null,
       birth_date: newBirthDate || null,
       has_glasses: newHasGlasses,
+      is_completed: newIsCompleted,
       theory_completion_date: newTheoryCompletion || null,
       theory_exam_expiry: theoryExpiryCalculated || null,
       theory_passed_date: newTheoryPassedDate || null,
@@ -244,6 +246,7 @@ export default function Home() {
       setNewEmail("");
       setNewBirthDate("");
       setNewHasGlasses(false);
+      setNewIsCompleted(false);
       setNewTheoryCompletion("");
       setNewTheoryPassedDate("");
       setNewLicenseExpiry("");
@@ -278,6 +281,7 @@ export default function Home() {
         email: editStudentProfile.email,
         birth_date: editStudentProfile.birth_date,
         has_glasses: editStudentProfile.has_glasses,
+        is_completed: editStudentProfile.is_completed || false,
         theory_completion_date: editStudentProfile.theory_completion_date,
         theory_exam_expiry: theoryExpiryCalculated || null,
         theory_passed_date: editStudentProfile.theory_passed_date,
@@ -471,14 +475,20 @@ export default function Home() {
     return stats;
   };
 
-  // Durchschnittliche Fahrminuten (ohne Prüfungen) über alle angelegten Schüler
-  const getAverageStudentMinutes = () => {
-    if (students.length === 0) return 0;
-    const totalAllStudentsMin = students.reduce(
-      (sum, student) => sum + getStudentDrivingStats(student.id).totalMin,
+  // Durchschnitt der Übungsminuten NUR über abgeschlossene Ausbildungen
+  const getCompletedPracticeAverage = () => {
+    const completedStudents = students.filter((s) => Boolean(s.is_completed));
+    if (completedStudents.length === 0) {
+      return { count: 0, avgUebungMin: 0 };
+    }
+    const totalUebungMin = completedStudents.reduce(
+      (sum, student) => sum + getStudentDrivingStats(student.id).uebungMin,
       0
     );
-    return totalAllStudentsMin / students.length;
+    return {
+      count: completedStudents.length,
+      avgUebungMin: totalUebungMin / completedStudents.length,
+    };
   };
 
   const formatLessonUnits = (mins: number) => {
@@ -767,6 +777,17 @@ export default function Home() {
             </label>
           </div>
 
+          <label className="flex items-center gap-2 bg-[#f4f2ec] border border-zinc-300 rounded-lg px-3 py-2 cursor-pointer">
+            <input 
+              type="checkbox" 
+              className="w-4 h-4 text-green-600 rounded focus:ring-green-500"
+              checked={newIsCompleted} onChange={(e) => setNewIsCompleted(e.target.checked)}
+            />
+            <span className="text-xs font-bold text-zinc-700 flex items-center gap-1">
+              <CheckCircle size={14} className="text-green-600" /> Ausbildung abgeschlossen (für Übungsstunden-Schnitt)
+            </span>
+          </label>
+
           {/* Straße und Hausnummer getrennt */}
           <div className="grid grid-cols-3 gap-2">
             <input 
@@ -862,11 +883,12 @@ export default function Home() {
             <p className="text-[11px] font-bold text-zinc-400 uppercase tracking-wide mb-1">Vorhandene Schüler ({students.length})</p>
             {students.map((student) => (
               <div key={student.id} className="flex justify-between items-center bg-[#f7f5f0] px-3 py-2 rounded-lg border border-zinc-200 text-sm">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="font-semibold text-zinc-800">{student.name}</span>
                   {student.has_glasses && <span className="bg-blue-100 text-blue-800 text-[10px] px-1.5 py-0.5 rounded font-bold" title="Sehhilfe erforderlich">👓 Brille</span>}
+                  {student.is_completed && <span className="bg-green-100 text-green-800 text-[10px] px-1.5 py-0.5 rounded font-bold" title="Ausbildung abgeschlossen">✅ Fertig</span>}
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1 shrink-0">
                   <button 
                     onClick={() => setViewingStudent(student)}
                     className="bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-900 px-2 py-1 rounded text-xs font-bold transition-colors flex items-center gap-1"
@@ -1091,8 +1113,8 @@ export default function Home() {
       {/* SCHÜLER PROFIL MODAL (ANSICHT) */}
       {viewingStudent && (() => {
         const stats = getStudentDrivingStats(viewingStudent.id);
-        const avgMin = getAverageStudentMinutes();
-        const diffMin = stats.totalMin - avgMin;
+        const completedAvg = getCompletedPracticeAverage();
+        const uebungDiffMin = stats.uebungMin - completedAvg.avgUebungMin;
         return (
           <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
             <div className="bg-white max-w-lg w-full p-6 rounded-xl shadow-2xl border border-zinc-300 relative max-h-[90vh] overflow-y-auto">
@@ -1106,7 +1128,14 @@ export default function Home() {
                 </div>
                 <div>
                   <h2 className="text-xl font-bold text-zinc-900">{viewingStudent.name}</h2>
-                  {viewingStudent.has_glasses && <span className="bg-blue-100 text-blue-800 text-xs px-2 py-0.5 rounded-full font-bold">👓 Sehhilfe erforderlich</span>}
+                  <div className="flex flex-wrap gap-1.5 mt-0.5">
+                    {viewingStudent.has_glasses && <span className="bg-blue-100 text-blue-800 text-xs px-2 py-0.5 rounded-full font-bold">👓 Sehhilfe erforderlich</span>}
+                    {viewingStudent.is_completed ? (
+                      <span className="bg-green-100 text-green-800 text-xs px-2 py-0.5 rounded-full font-bold">✅ Ausbildung abgeschlossen</span>
+                    ) : (
+                      <span className="bg-zinc-200 text-zinc-700 text-xs px-2 py-0.5 rounded-full font-bold">Aktive Ausbildung</span>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -1143,7 +1172,7 @@ export default function Home() {
                   <p className="font-semibold text-zinc-800 flex items-center gap-1"><Building2 size={13}/> {viewingStudent.school_or_workplace || "Nicht angegeben"}</p>
                 </div>
 
-                {/* Fahrstunden-Übersicht (45-Minuten-Einheiten) + Durchschnitt */}
+                {/* Fahrstunden-Übersicht (45-Minuten-Einheiten) + Übungsstunden-Schnitt (Abgeschlossene) */}
                 <div className="border-t border-zinc-200 pt-3">
                   <div className="flex justify-between items-center mb-2 gap-2 flex-wrap">
                     <span className="block text-[10px] font-bold text-zinc-600 uppercase">Fahrstunden-Übersicht (à 45 Min.)</span>
@@ -1152,24 +1181,34 @@ export default function Home() {
                     </span>
                   </div>
 
+                  {/* Vergleich nur Übungsstunden vs. abgeschlossene Ausbildungen */}
                   <div className="bg-white p-2.5 rounded border border-zinc-200 mb-2 flex items-center justify-between gap-2 text-xs">
-                    <div>
-                      <span className="block text-[10px] font-bold text-zinc-500 uppercase">
-                        Schüler-Schnitt ({students.length} Schüler)
+                    {completedAvg.count > 0 ? (
+                      <>
+                        <div>
+                          <span className="block text-[10px] font-bold text-zinc-500 uppercase">
+                            Schnitt Übungsstunden ({completedAvg.count} abgeschl.)
+                          </span>
+                          <span className="font-bold text-zinc-800">{formatLessonUnits(completedAvg.avgUebungMin)}</span>
+                        </div>
+                        <span
+                          className={`text-[11px] font-black px-2 py-1 rounded ${
+                            Math.round(uebungDiffMin) > 4
+                              ? "bg-amber-100 text-amber-800"
+                              : Math.round(uebungDiffMin) < -4
+                              ? "bg-green-100 text-green-800"
+                              : "bg-zinc-100 text-zinc-700"
+                          }`}
+                          title="Vergleich der Übungsstunden zum Schnitt abgeschlossener Schüler"
+                        >
+                          {formatDiffUnits(uebungDiffMin)}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-[11px] text-zinc-500">
+                        Noch keine abgeschlossenen Schüler für den Übungsstunden-Schnitt markiert.
                       </span>
-                      <span className="font-bold text-zinc-800">{formatLessonUnits(avgMin)}</span>
-                    </div>
-                    <span
-                      className={`text-[11px] font-black px-2 py-1 rounded ${
-                        Math.round(diffMin) > 4
-                          ? "bg-green-100 text-green-800"
-                          : Math.round(diffMin) < -4
-                          ? "bg-amber-100 text-amber-800"
-                          : "bg-zinc-100 text-zinc-700"
-                      }`}
-                    >
-                      {formatDiffUnits(diffMin)}
-                    </span>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 text-xs">
@@ -1308,6 +1347,16 @@ export default function Home() {
                   </label>
                 </div>
               </div>
+
+              <label className="flex items-center gap-2 bg-[#f4f2ec] border border-zinc-300 rounded px-3 py-2 cursor-pointer">
+                <input 
+                  type="checkbox" 
+                  className="w-4 h-4 text-green-600 rounded"
+                  checked={editStudentProfile.is_completed || false} 
+                  onChange={(e) => setEditStudentProfile({...editStudentProfile, is_completed: e.target.checked})}
+                />
+                <span className="text-xs font-bold text-zinc-700">Ausbildung abgeschlossen</span>
+              </label>
 
               <div className="grid grid-cols-3 gap-2">
                 <div className="col-span-2">
