@@ -41,6 +41,42 @@ const formatStudentNumber = (num?: number | null) => {
   return `#${String(num).padStart(3, "0")}`;
 };
 
+// Hilfsfunktion: Erzeugt den Schüler-Login-Namen:
+// 1. 3 erste Buchstaben Nachname + 2. 3 erste Buchstaben Vorname + 3. Geburtsdatum (TTMMJJJJ)
+const buildStudentLoginName = (firstName: string, lastName: string, birthDateIso: string) => {
+  const cleanPart = (val: string) =>
+    val
+      .toUpperCase()
+      .replace(/Ä/g, "AE")
+      .replace(/Ö/g, "OE")
+      .replace(/Ü/g, "UE")
+      .replace(/ß/g, "SS")
+      .replace(/[^A-Z]/g, "");
+
+  const ln3 = cleanPart(lastName).slice(0, 3).padEnd(3, "X");
+  const fn3 = cleanPart(firstName).slice(0, 3).padEnd(3, "X");
+
+  let dobCompact = "00000000";
+  if (birthDateIso) {
+    const parts = birthDateIso.split("-");
+    if (parts.length === 3) {
+      dobCompact = `${parts[2]}${parts[1]}${parts[0]}`;
+    } else {
+      dobCompact = birthDateIso.replace(/[^0-9]/g, "");
+    }
+  }
+
+  return `${ln3}${fn3}${dobCompact}`;
+};
+
+// Wandelt Login-Eingabe (Login-Name ohne '@' oder normale E-Mail) in Auth-E-Mail um
+const toAuthIdentifier = (rawInput: string) => {
+  const trimmed = rawInput.trim();
+  if (trimmed.includes("@")) return trimmed.toLowerCase();
+  const normalizedLogin = trimmed.toUpperCase().replace(/\s+/g, "");
+  return `${normalizedLogin.toLowerCase()}@login.buzziol.local`;
+};
+
 export default function Home() {
   // Authentifizierung & Rolle
   const [session, setSession] = useState<any>(null);
@@ -50,18 +86,18 @@ export default function Home() {
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState("");
 
-  // Einladungslink-Zustände (für Schüler-Registrierung)
+  // Einladungslink-Zustände (2-stufige Schüler-Registrierung ohne Mail-Bestätigung)
   const [inviteToken, setInviteToken] = useState<string>("");
+  const [inviteStep, setInviteStep] = useState<1 | 2>(1);
   const [regFirstName, setRegFirstName] = useState<string>("");
   const [regLastName, setRegLastName] = useState<string>("");
   const [regBirthDate, setRegBirthDate] = useState<string>("");
+  const [computedLoginName, setComputedLoginName] = useState<string>("");
   const [inviteInvalid, setInviteInvalid] = useState<boolean>(false);
   const [inviteChecking, setInviteChecking] = useState<boolean>(false);
-  const [regEmail, setRegEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
   const [regPasswordConfirm, setRegPasswordConfirm] = useState("");
   const [regError, setRegError] = useState("");
-  const [regInfo, setRegInfo] = useState("");
   const [regSubmitting, setRegSubmitting] = useState(false);
 
   // Feedback für kopierten Einladungslink (Student-ID)
@@ -75,6 +111,7 @@ export default function Home() {
   // Neue Maske: Einmallink für Schüler erstellen
   const [inviteFirstNameInput, setInviteFirstNameInput] = useState("");
   const [inviteLastNameInput, setInviteLastNameInput] = useState("");
+  const [inviteBirthDateInput, setInviteBirthDateInput] = useState("");
   const [inviteLicenseClassInput, setInviteLicenseClassInput] = useState<string>("Klasse B");
   const [inviteCreateStatus, setInviteCreateStatus] = useState("");
   const [generatedInviteUrl, setGeneratedInviteUrl] = useState("");
@@ -204,26 +241,7 @@ export default function Home() {
       .eq("user_id", activeSession.user.id)
       .maybeSingle();
 
-    let detectedRole: UserRole = roleRow?.role === "teacher" ? "teacher" : "student";
-
-    // Falls der Schüler noch nicht verknüpft ist, aber einen invite_token in den User-Metadaten hat, jetzt einlösen
-    if (detectedRole === "student") {
-      const { data: existingProfile } = await supabase
-        .from("students")
-        .select("*")
-        .eq("user_id", activeSession.user.id)
-        .maybeSingle();
-
-      if (!existingProfile && activeSession.user.user_metadata?.invite_token) {
-        const { data: claimed } = await supabase.rpc("claim_student_invite", {
-          p_token: activeSession.user.user_metadata.invite_token,
-        });
-        if (claimed) {
-          detectedRole = "student";
-        }
-      }
-    }
-
+    const detectedRole: UserRole = roleRow?.role === "teacher" ? "teacher" : "student";
     setUserRole(detectedRole);
 
     if (detectedRole === "teacher") {
@@ -243,6 +261,7 @@ export default function Home() {
       const tokenParam = params.get("invite");
       if (tokenParam) {
         setInviteToken(tokenParam);
+        setInviteStep(1);
         setInviteChecking(true);
         supabase
           .rpc("get_invite_info", { p_token: tokenParam })
@@ -262,6 +281,7 @@ export default function Home() {
                 setRegFirstName(full);
                 setRegLastName("");
               }
+              setRegBirthDate(row.birth_date || "");
               setInviteInvalid(false);
             }
           });
@@ -281,7 +301,7 @@ export default function Home() {
     return () => subscription.unsubscribe();
   }, []);
 
-  // Einmallink in eigener Maske erstellen (mit automatischer nächster Schülernummer, Vorname, Nachname & Klasse)
+  // Einmallink in eigener Maske erstellen (mit automatischer nächster Schülernummer, Vorname, Nachname, Geburtsdatum & Klasse)
   const handleCreateStudentInviteLink = async (e: React.FormEvent) => {
     e.preventDefault();
     setInviteCreateStatus("");
@@ -302,6 +322,7 @@ export default function Home() {
         {
           student_number: nextNumber,
           name: combinedName,
+          birth_date: inviteBirthDateInput || null,
           license_class: chosenClass,
         },
       ])
@@ -323,6 +344,7 @@ export default function Home() {
     setGeneratedLinkCopied(false);
     setInviteFirstNameInput("");
     setInviteLastNameInput("");
+    setInviteBirthDateInput("");
     setInviteLicenseClassInput("Klasse B");
     setInviteCreateStatus("Einmallink erfolgreich erstellt! ✅");
     await fetchTeacherData();
@@ -341,6 +363,110 @@ export default function Home() {
     }
   };
 
+  // Schritt 1 der Schüler-Registrierung bestätigen -> Login-Namen erzeugen & Schritt 2 öffnen
+  const handleConfirmNameAndBirthDate = (e: React.FormEvent) => {
+    e.preventDefault();
+    setRegError("");
+
+    if (!regFirstName.trim() || !regLastName.trim()) {
+      setRegError("Bitte Vorname und Nachname ausfüllen.");
+      return;
+    }
+    if (!regBirthDate) {
+      setRegError("Bitte dein Geburtsdatum angeben.");
+      return;
+    }
+
+    const generated = buildStudentLoginName(regFirstName.trim(), regLastName.trim(), regBirthDate);
+    setComputedLoginName(generated);
+    setInviteStep(2);
+  };
+
+  // Schritt 2 der Schüler-Registrierung: Account mit Login-Namen + Passwort anlegen & sofort einloggen
+  const handleCompleteStudentRegistration = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRegError("");
+
+    if (!inviteToken || inviteInvalid) {
+      setRegError("Dieser Einladungslink ist ungültig oder wurde bereits verwendet.");
+      return;
+    }
+    if (!computedLoginName) {
+      setInviteStep(1);
+      return;
+    }
+    if (regPassword.length < 6) {
+      setRegError("Das Passwort muss mindestens 6 Zeichen lang sein.");
+      return;
+    }
+    if (regPassword !== regPasswordConfirm) {
+      setRegError("Die beiden Passwörter stimmen nicht überein.");
+      return;
+    }
+
+    setRegSubmitting(true);
+    const correctedFullName = `${regFirstName.trim()} ${regLastName.trim()}`;
+    const internalAuthEmail = toAuthIdentifier(computedLoginName);
+
+    const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+      email: internalAuthEmail,
+      password: regPassword,
+      options: {
+        data: {
+          invite_token: inviteToken,
+          login_name: computedLoginName,
+          full_name: correctedFullName,
+          birth_date: regBirthDate,
+        },
+      },
+    });
+
+    if (signUpError) {
+      setRegSubmitting(false);
+      setRegError("Account konnte nicht erstellt werden: " + signUpError.message);
+      return;
+    }
+
+    let activeSession = signUpData.session;
+    if (!activeSession) {
+      const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
+        email: internalAuthEmail,
+        password: regPassword,
+      });
+      if (signInError || !signInData.session) {
+        setRegSubmitting(false);
+        setRegError(
+          "Anmeldung fehlgeschlagen. Bitte prüfe in Supabase unter Authentication -> Providers -> Email, dass 'Confirm email' deaktiviert ist."
+        );
+        return;
+      }
+      activeSession = signInData.session;
+    }
+
+    const { data: claimed, error: claimError } = await supabase.rpc("claim_student_invite", {
+      p_token: inviteToken,
+      p_full_name: correctedFullName,
+      p_birth_date: regBirthDate,
+      p_login_id: computedLoginName,
+    });
+
+    setRegSubmitting(false);
+
+    if (claimError || !claimed) {
+      await supabase.auth.signOut();
+      setRegError("Der Einladungslink konnte nicht eingelöst werden (eventuell bereits verwendet).");
+      return;
+    }
+
+    if (typeof window !== "undefined") {
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+    setInviteToken("");
+    setInviteStep(1);
+    setSession(activeSession);
+    await loadSessionContext(activeSession);
+  };
+
   // Bearbeitungsmodus für eigene Schüler-Daten öffnen
   const startEditingOwnProfile = () => {
     if (!ownStudentProfile) return;
@@ -351,7 +477,11 @@ export default function Home() {
     setOwnCity(ownStudentProfile.city || "");
     setOwnSchoolWork(ownStudentProfile.school_or_workplace || "");
     setOwnPhone(ownStudentProfile.phone || "");
-    setOwnEmail(ownStudentProfile.email || session?.user?.email || "");
+    setOwnEmail(
+      ownStudentProfile.email && !ownStudentProfile.email.endsWith("@login.buzziol.local")
+        ? ownStudentProfile.email
+        : ""
+    );
     setOwnHasGlasses(Boolean(ownStudentProfile.has_glasses));
     setOwnCitizenOfficeDate(ownStudentProfile.citizen_office_date || "");
     setOwnTheoryCompletionDate(ownStudentProfile.theory_completion_date || "");
@@ -443,97 +573,6 @@ export default function Home() {
         });
       }
     }
-  };
-
-  // Schüler-Registrierung über Einmal-Link abschließen (inkl. Namenskorrektur & Geburtsdatum)
-  const handleRegisterWithInvite = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setRegError("");
-    setRegInfo("");
-
-    if (!inviteToken || inviteInvalid) {
-      setRegError("Dieser Einladungslink ist ungültig oder wurde bereits verwendet.");
-      return;
-    }
-    if (!regFirstName.trim() || !regLastName.trim()) {
-      setRegError("Bitte Vorname und Nachname ausfüllen.");
-      return;
-    }
-    if (!regBirthDate) {
-      setRegError("Bitte dein Geburtsdatum angeben.");
-      return;
-    }
-    if (regPassword.length < 6) {
-      setRegError("Das Passwort muss mindestens 6 Zeichen lang sein.");
-      return;
-    }
-    if (regPassword !== regPasswordConfirm) {
-      setRegError("Die beiden Passwörter stimmen nicht überein.");
-      return;
-    }
-
-    setRegSubmitting(true);
-    const appUrl = typeof window !== "undefined" ? window.location.origin : "";
-    const correctedFullName = `${regFirstName.trim()} ${regLastName.trim()}`;
-
-    const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
-      email: regEmail.trim(),
-      password: regPassword,
-      options: {
-        emailRedirectTo: appUrl || undefined,
-        data: {
-          invite_token: inviteToken,
-          full_name: correctedFullName,
-          birth_date: regBirthDate,
-          app_url: appUrl,
-        },
-      },
-    });
-
-    if (signUpError) {
-      setRegSubmitting(false);
-      setRegError("Registrierung fehlgeschlagen: " + signUpError.message);
-      return;
-    }
-
-    let activeSession = signUpData.session;
-    if (!activeSession) {
-      const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
-        email: regEmail.trim(),
-        password: regPassword,
-      });
-      if (signInError || !signInData.session) {
-        setRegSubmitting(false);
-        setRegInfo(
-          `Dein Zugang wurde angelegt. Falls eine E-Mail-Bestätigung aktiv ist, prüfe dein Postfach (App-Link: ${appUrl}) und melde dich danach mit deiner E-Mail und deinem Passwort an.`
-        );
-        return;
-      }
-      activeSession = signInData.session;
-    }
-
-    await supabase.rpc("claim_student_invite", {
-      p_token: inviteToken,
-    });
-
-    // Korrigierten Namen und Geburtsdatum direkt im verknüpften Schülerprofil speichern
-    await supabase
-      .from("students")
-      .update({
-        name: correctedFullName,
-        birth_date: regBirthDate,
-        email: regEmail.trim(),
-      })
-      .eq("user_id", activeSession.user.id);
-
-    setRegSubmitting(false);
-
-    if (typeof window !== "undefined") {
-      window.history.replaceState({}, "", window.location.pathname);
-    }
-    setInviteToken("");
-    setSession(activeSession);
-    await loadSessionContext(activeSession);
   };
 
   // Passende Fahrzeuge aus der Flotte für eine Führerscheinklasse filtern
@@ -701,16 +740,17 @@ export default function Home() {
     }
   };
 
-  // Login ausführen
+  // Login ausführen (unterstützt Login-Namen wie DRAMAX15052006 sowie normale E-Mail)
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError("");
+    const authIdentifier = toAuthIdentifier(loginEmail);
     const { error } = await supabase.auth.signInWithPassword({
-      email: loginEmail.trim(),
+      email: authIdentifier,
       password: loginPassword,
     });
     if (error) {
-      setLoginError("Anmeldung fehlgeschlagen: E-Mail oder Passwort falsch.");
+      setLoginError("Anmeldung fehlgeschlagen: Login-Name/E-Mail oder Passwort falsch.");
     }
   };
 
@@ -1526,7 +1566,7 @@ export default function Home() {
   }
 
   // =========================================================================
-  // ANSICHT 1: EINLADUNGSLINK REGISTRIERUNG (nicht eingeloggt + ?invite=...)
+  // ANSICHT 1: EINLADUNGSLINK REGISTRIERUNG (2 Schritte, ohne E-Mail-Bestätigung)
   // =========================================================================
   if (!session && inviteToken) {
     return (
@@ -1535,7 +1575,7 @@ export default function Home() {
           <div className="flex flex-col items-center border-b-4 border-red-600 pb-4 mb-6">
             <img src="/logo.png" alt="Buzziol Fahrschule Logo" className="h-14 object-contain mb-2" />
             <p className="text-zinc-500 text-xs font-bold uppercase tracking-wider">
-              Schüler-Zugang einrichten
+              {inviteStep === 1 ? "Schritt 1/2 · Name & Geburtsdatum" : "Schritt 2/2 · Login & Passwort"}
             </p>
           </div>
 
@@ -1561,10 +1601,10 @@ export default function Home() {
                 ZUR ANMELDUNG
               </button>
             </div>
-          ) : (
-            <form onSubmit={handleRegisterWithInvite} className="space-y-4">
+          ) : inviteStep === 1 ? (
+            <form onSubmit={handleConfirmNameAndBirthDate} className="space-y-4">
               <div className="bg-yellow-500/15 border border-yellow-500/40 rounded-lg p-3 text-xs text-zinc-800">
-                Prüfe bitte deinen Namen, trage dein Geburtsdatum ein und vergib deine Login-Daten.
+                Bitte prüfe deinen Namen (ggf. korrigieren) und trage dein Geburtsdatum ein.
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -1601,16 +1641,29 @@ export default function Home() {
                 />
               </div>
 
-              <div>
-                <label className="block text-[10px] font-bold text-zinc-500 mb-1 uppercase">E-Mail (Login) *</label>
-                <input
-                  type="email"
-                  required
-                  placeholder="name@beispiel.de"
-                  className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-sm focus:outline-none focus:border-yellow-600"
-                  value={regEmail}
-                  onChange={(e) => setRegEmail(e.target.value)}
-                />
+              {regError && (
+                <p className="text-xs font-semibold text-red-600 text-center">{regError}</p>
+              )}
+
+              <button
+                type="submit"
+                className="w-full bg-yellow-500 hover:bg-yellow-400 text-zinc-950 font-bold py-3 rounded-lg transition-all active:scale-95 shadow-md text-sm"
+              >
+                ANGABEN BESTÄTIGEN & WEITER
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleCompleteStudentRegistration} className="space-y-4">
+              <div className="bg-[#f7f5f0] border border-zinc-300 rounded-lg p-3 space-y-1">
+                <span className="block text-[10px] font-bold text-zinc-500 uppercase">
+                  Dein Login-Name (3x Nachname + 3x Vorname + Geburtsdatum)
+                </span>
+                <p className="font-mono font-black text-base text-zinc-900 tracking-wide">
+                  {computedLoginName}
+                </p>
+                <p className="text-[11px] text-zinc-500">
+                  Merke dir diesen Login-Namen für künftige Anmeldungen.
+                </p>
               </div>
 
               <div>
@@ -1637,23 +1690,26 @@ export default function Home() {
                 />
               </div>
 
-              {regInfo && (
-                <p className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 p-2.5 rounded-lg">
-                  {regInfo}
-                </p>
-              )}
-
               {regError && (
                 <p className="text-xs font-semibold text-red-600 text-center">{regError}</p>
               )}
 
-              <button
-                type="submit"
-                disabled={regSubmitting}
-                className="w-full bg-yellow-500 hover:bg-yellow-400 text-zinc-950 font-bold py-3 rounded-lg transition-all active:scale-95 shadow-md text-sm disabled:opacity-60"
-              >
-                {regSubmitting ? "WIRD EINGERICHTET..." : "ACCOUNT ERSTELLEN"}
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setInviteStep(1)}
+                  className="bg-zinc-200 hover:bg-zinc-300 text-zinc-800 font-bold py-3 px-3 rounded-lg text-xs"
+                >
+                  Zurück
+                </button>
+                <button
+                  type="submit"
+                  disabled={regSubmitting}
+                  className="flex-1 bg-yellow-500 hover:bg-yellow-400 text-zinc-950 font-bold py-3 rounded-lg transition-all active:scale-95 shadow-md text-sm disabled:opacity-60"
+                >
+                  {regSubmitting ? "WIRD EINGERICHTET..." : "ZUGANG ERSTELLEN & ZUM PROFIL"}
+                </button>
+              </div>
             </form>
           )}
         </div>
@@ -1677,10 +1733,11 @@ export default function Home() {
 
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase">E-Mail</label>
+              <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase">Login-Name oder E-Mail</label>
               <input
-                type="email"
+                type="text"
                 required
+                placeholder="z. B. DRAMAX15052006 oder E-Mail"
                 className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm focus:outline-none focus:border-yellow-600"
                 value={loginEmail}
                 onChange={(e) => setLoginEmail(e.target.value)}
@@ -1822,7 +1879,10 @@ export default function Home() {
                     <div>
                       <span className="block text-[10px] font-bold text-zinc-400 uppercase">E-Mail</span>
                       <p className="font-semibold text-zinc-800 flex items-center gap-1 mt-0.5">
-                        <Mail size={12} /> {ownStudentProfile.email || session?.user?.email || "Nicht angegeben"}
+                        <Mail size={12} />{" "}
+                        {ownStudentProfile.email && !ownStudentProfile.email.endsWith("@login.buzziol.local")
+                          ? ownStudentProfile.email
+                          : "Nicht angegeben"}
                       </p>
                     </div>
                     <div>
@@ -2553,6 +2613,16 @@ export default function Home() {
                 onChange={(e) => setInviteLastNameInput(e.target.value)}
               />
             </div>
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Geburtsdatum</label>
+            <input
+              type="date"
+              className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs focus:outline-none focus:border-yellow-600"
+              value={inviteBirthDateInput}
+              onChange={(e) => setInviteBirthDateInput(e.target.value)}
+            />
           </div>
 
           <button
