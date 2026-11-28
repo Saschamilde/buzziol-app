@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { createClient } from "@supabase/supabase-js";
-import { User, Clock, CalendarDays, Calendar as CalendarIcon, ListTodo, Car, UserPlus, Trash2, KeyRound, ChevronLeft, ChevronRight, MapPin, Pencil, X, Eye, Phone, Mail, MapPinned, Building2, Calendar, FileText, AlertTriangle, CheckCircle, Lock, LogOut, Fuel, ArrowUpDown } from "lucide-react";
+import { User, Clock, CalendarDays, Calendar as CalendarIcon, ListTodo, Car, UserPlus, Trash2, KeyRound, ChevronLeft, ChevronRight, MapPin, Pencil, X, Eye, Phone, Mail, MapPinned, Building2, Calendar, FileText, AlertTriangle, CheckCircle, Lock, LogOut, Fuel, ArrowUpDown, Search } from "lucide-react";
 
 // 1. Supabase Verbindung
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
@@ -16,6 +16,7 @@ const TRANSMISSIONS = ["Schalter", "Automatik"] as const;
 
 type StudentSortField = "student_number" | "last_name" | "first_name" | "expiry_date";
 type SortDirection = "asc" | "desc";
+type StudentStatusFilter = "all" | "active" | "completed";
 
 // Hilfsfunktion: Erlaubte Getriebe je nach Führerscheinklasse
 const getAllowedCarsForClass = (licenseClass?: string): ("Automatik" | "Schalter")[] => {
@@ -51,7 +52,9 @@ export default function Home() {
   const [appointments, setAppointments] = useState<any[]>([]);
   const [vehicles, setVehicles] = useState<any[]>([]);
 
-  // Sortierung der Schülerliste
+  // Suche, Filter & Sortierung der Schülerliste
+  const [studentSearchQuery, setStudentSearchQuery] = useState("");
+  const [studentStatusFilter, setStudentStatusFilter] = useState<StudentStatusFilter>("all");
   const [studentSortBy, setStudentSortBy] = useState<StudentSortField>("student_number");
   const [studentSortDir, setStudentSortDir] = useState<SortDirection>("asc");
 
@@ -440,11 +443,33 @@ export default function Home() {
     return student?.license_application_expiry || "";
   };
 
-  // Sortierte Schülerliste erzeugen
-  const getSortedStudents = () => {
+  // Gefilterte und sortierte Schülerliste erzeugen
+  const getFilteredAndSortedStudents = () => {
     const dirMultiplier = studentSortDir === "asc" ? 1 : -1;
+    const rawQuery = studentSearchQuery.trim().toLowerCase();
+    const numericQuery = rawQuery.replace(/^#/, "").replace(/^0+/, "");
 
-    return [...students].sort((a, b) => {
+    const filtered = students.filter((s) => {
+      // Status-Filter
+      if (studentStatusFilter === "active" && Boolean(s.is_completed)) return false;
+      if (studentStatusFilter === "completed" && !Boolean(s.is_completed)) return false;
+
+      // Suchfeld-Filter (Schülernummer, Name, Führerscheinklasse, Ort)
+      if (!rawQuery) return true;
+
+      const formattedNum = formatStudentNumber(s.student_number).toLowerCase();
+      const plainNum = s.student_number !== null && s.student_number !== undefined ? String(s.student_number) : "";
+      const nameMatch = String(s.name || "").toLowerCase().includes(rawQuery);
+      const classMatch = String(s.license_class || "").toLowerCase().includes(rawQuery);
+      const cityMatch = String(s.city || "").toLowerCase().includes(rawQuery);
+      const numMatch =
+        formattedNum.includes(rawQuery) ||
+        (numericQuery !== "" && plainNum === numericQuery);
+
+      return nameMatch || classMatch || cityMatch || numMatch;
+    });
+
+    return filtered.sort((a, b) => {
       if (studentSortBy === "student_number") {
         const numA = a.student_number ?? Number.MAX_SAFE_INTEGER;
         const numB = b.student_number ?? Number.MAX_SAFE_INTEGER;
@@ -1101,7 +1126,9 @@ export default function Home() {
   const allowedCarsForEdit = getAllowedCarsForClass(editStudentObj?.license_class);
   const matchingVehiclesForEdit = getMatchingVehiclesForClass(editStudentObj?.license_class);
   const editMinuteOptions = editDriveType === "Prüfung" ? minutes5 : minutes15;
-  const sortedStudents = getSortedStudents();
+  const displayedStudents = getFilteredAndSortedStudents();
+  const activeStudentsCount = students.filter((s) => !Boolean(s.is_completed)).length;
+  const completedStudentsCount = students.filter((s) => Boolean(s.is_completed)).length;
 
   // Ladebildschirm während Session-Check
   if (authLoading) {
@@ -1529,12 +1556,72 @@ export default function Home() {
           </p>
         )}
 
-        {/* Liste aller Schüler mit Sortierung, Schülernummer, farblicher Klassen-Markierung, Profil- und Lösch-Button */}
+        {/* Liste aller Schüler mit Suchfeld, Status-Filter, Sortierung, Schülernummer, farblicher Klassen-Markierung, Profil- und Lösch-Button */}
         {students.length > 0 && (
-          <div className="border-t border-zinc-200 pt-3 space-y-2">
+          <div className="border-t border-zinc-200 pt-3 space-y-2.5">
+            {/* Suchfeld nach Schülernummer, Name, Klasse oder Ort */}
+            <div className="relative">
+              <Search className="absolute left-2.5 top-2 text-zinc-400" size={14} />
+              <input
+                type="text"
+                placeholder="Suchen nach Nr. (#001), Name, Klasse..."
+                className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-1.5 pl-8 pr-7 text-xs text-zinc-800 focus:outline-none focus:border-yellow-600"
+                value={studentSearchQuery}
+                onChange={(e) => setStudentSearchQuery(e.target.value)}
+              />
+              {studentSearchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setStudentSearchQuery("")}
+                  className="absolute right-2 top-1.5 text-zinc-400 hover:text-zinc-700 p-0.5"
+                  title="Suche löschen"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+
+            {/* Status-Filter (Alle / Aktive / Abgeschlossene) */}
+            <div className="grid grid-cols-3 gap-1 bg-[#f4f2ec] p-1 rounded-lg border border-zinc-200 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => setStudentStatusFilter("all")}
+                className={`py-1 px-2 rounded transition-colors ${
+                  studentStatusFilter === "all"
+                    ? "bg-white text-zinc-900 shadow-sm"
+                    : "text-zinc-500 hover:text-zinc-800"
+                }`}
+              >
+                Alle ({students.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setStudentStatusFilter("active")}
+                className={`py-1 px-2 rounded transition-colors ${
+                  studentStatusFilter === "active"
+                    ? "bg-white text-zinc-900 shadow-sm"
+                    : "text-zinc-500 hover:text-zinc-800"
+                }`}
+              >
+                Aktive ({activeStudentsCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setStudentStatusFilter("completed")}
+                className={`py-1 px-2 rounded transition-colors ${
+                  studentStatusFilter === "completed"
+                    ? "bg-white text-green-800 shadow-sm"
+                    : "text-zinc-500 hover:text-zinc-800"
+                }`}
+              >
+                Fertig ({completedStudentsCount})
+              </button>
+            </div>
+
+            {/* Kopfzeile + Sortierung */}
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <p className="text-[11px] font-bold text-zinc-400 uppercase tracking-wide">
-                Vorhandene Schüler ({sortedStudents.length})
+                Treffer ({displayedStudents.length})
               </p>
               <div className="flex items-center gap-1">
                 <select
@@ -1560,56 +1647,62 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="max-h-56 overflow-y-auto space-y-2 pr-0.5">
-              {sortedStudents.map((student) => {
-                const badge = getLicenseClassBadge(student.license_class);
-                const relevantExpiry = getRelevantExpiryDate(student);
-                const isTheoryExpiry = Boolean(student.theory_passed_date);
-                return (
-                  <div key={student.id} className="flex justify-between items-center bg-[#f7f5f0] px-3 py-2 rounded-lg border border-zinc-200 text-sm gap-2">
-                    <div className="space-y-0.5 min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {student.student_number && (
-                          <span className="bg-zinc-800 text-white font-mono text-[10px] px-1.5 py-0.5 rounded font-bold">
-                            {formatStudentNumber(student.student_number)}
+            {displayedStudents.length === 0 ? (
+              <p className="text-xs text-zinc-500 text-center py-4 bg-[#f7f5f0] rounded-lg border border-zinc-200">
+                Keine Schüler für diese Suche / Filterauswahl gefunden.
+              </p>
+            ) : (
+              <div className="max-h-56 overflow-y-auto space-y-2 pr-0.5">
+                {displayedStudents.map((student) => {
+                  const badge = getLicenseClassBadge(student.license_class);
+                  const relevantExpiry = getRelevantExpiryDate(student);
+                  const isTheoryExpiry = Boolean(student.theory_passed_date);
+                  return (
+                    <div key={student.id} className="flex justify-between items-center bg-[#f7f5f0] px-3 py-2 rounded-lg border border-zinc-200 text-sm gap-2">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {student.student_number && (
+                            <span className="bg-zinc-800 text-white font-mono text-[10px] px-1.5 py-0.5 rounded font-bold">
+                              {formatStudentNumber(student.student_number)}
+                            </span>
+                          )}
+                          <span className="font-semibold text-zinc-800">{student.name}</span>
+                          <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${badge.style}`}>
+                            {badge.label}
                           </span>
+                          {student.has_glasses && <span className="bg-blue-100 text-blue-800 text-[10px] px-1.5 py-0.5 rounded font-bold" title="Sehhilfe erforderlich">👓 Brille</span>}
+                          {student.is_completed && <span className="bg-green-100 text-green-800 text-[10px] px-1.5 py-0.5 rounded font-bold" title="Ausbildung abgeschlossen">✅ Fertig</span>}
+                        </div>
+                        {relevantExpiry && (
+                          <p className="text-[10px] text-zinc-500 font-semibold">
+                            {isTheoryExpiry ? "Th.-Prüf. Ablauf:" : "Zulassung bis:"}{" "}
+                            <span className={isTheoryExpiry ? "text-orange-700" : "text-red-700"}>
+                              {formatDateGerman(relevantExpiry)}
+                            </span>
+                          </p>
                         )}
-                        <span className="font-semibold text-zinc-800">{student.name}</span>
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${badge.style}`}>
-                          {badge.label}
-                        </span>
-                        {student.has_glasses && <span className="bg-blue-100 text-blue-800 text-[10px] px-1.5 py-0.5 rounded font-bold" title="Sehhilfe erforderlich">👓 Brille</span>}
-                        {student.is_completed && <span className="bg-green-100 text-green-800 text-[10px] px-1.5 py-0.5 rounded font-bold" title="Ausbildung abgeschlossen">✅ Fertig</span>}
                       </div>
-                      {relevantExpiry && (
-                        <p className="text-[10px] text-zinc-500 font-semibold">
-                          {isTheoryExpiry ? "Th.-Prüf. Ablauf:" : "Zulassung bis:"}{" "}
-                          <span className={isTheoryExpiry ? "text-orange-700" : "text-red-700"}>
-                            {formatDateGerman(relevantExpiry)}
-                          </span>
-                        </p>
-                      )}
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button 
+                          onClick={() => setViewingStudent(student)}
+                          className="bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-900 px-2 py-1 rounded text-xs font-bold transition-colors flex items-center gap-1"
+                          title="Profil anzeigen"
+                        >
+                          <User size={13} /> Profil
+                        </button>
+                        <button 
+                          onClick={() => handleDeleteStudent(student.id, student.name)}
+                          className="text-red-500 hover:text-red-700 p-1 transition-colors"
+                          title="Schüler löschen"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button 
-                        onClick={() => setViewingStudent(student)}
-                        className="bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-900 px-2 py-1 rounded text-xs font-bold transition-colors flex items-center gap-1"
-                        title="Profil anzeigen"
-                      >
-                        <User size={13} /> Profil
-                      </button>
-                      <button 
-                        onClick={() => handleDeleteStudent(student.id, student.name)}
-                        className="text-red-500 hover:text-red-700 p-1 transition-colors"
-                        title="Schüler löschen"
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>
