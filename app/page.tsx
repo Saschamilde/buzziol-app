@@ -33,8 +33,10 @@ export default function Home() {
   const [newBirthDate, setNewBirthDate] = useState("");
   const [newHasGlasses, setNewHasGlasses] = useState(false);
   const [newIsCompleted, setNewIsCompleted] = useState(false);
+  const [newCitizenOfficeDate, setNewCitizenOfficeDate] = useState("");
   const [newTheoryCompletion, setNewTheoryCompletion] = useState("");
   const [newTheoryPassedDate, setNewTheoryPassedDate] = useState("");
+  const [newPracticalPassedDate, setNewPracticalPassedDate] = useState("");
   const [newLicenseExpiry, setNewLicenseExpiry] = useState("");
   const [newNotes, setNewNotes] = useState("");
   const [studentStatus, setStudentStatus] = useState("");
@@ -223,9 +225,11 @@ export default function Home() {
       birth_date: newBirthDate || null,
       has_glasses: newHasGlasses,
       is_completed: newIsCompleted,
+      citizen_office_date: newCitizenOfficeDate || null,
       theory_completion_date: newTheoryCompletion || null,
       theory_exam_expiry: theoryExpiryCalculated || null,
       theory_passed_date: newTheoryPassedDate || null,
+      practical_passed_date: newPracticalPassedDate || null,
       practical_exam_expiry: practicalExpiryCalculated || null,
       license_application_expiry: newLicenseExpiry || null,
       notes: newNotes.trim() || null
@@ -247,8 +251,10 @@ export default function Home() {
       setNewBirthDate("");
       setNewHasGlasses(false);
       setNewIsCompleted(false);
+      setNewCitizenOfficeDate("");
       setNewTheoryCompletion("");
       setNewTheoryPassedDate("");
+      setNewPracticalPassedDate("");
       setNewLicenseExpiry("");
       setNewNotes("");
       fetchData();
@@ -282,11 +288,13 @@ export default function Home() {
         birth_date: editStudentProfile.birth_date,
         has_glasses: editStudentProfile.has_glasses,
         is_completed: editStudentProfile.is_completed || false,
-        theory_completion_date: editStudentProfile.theory_completion_date,
+        citizen_office_date: editStudentProfile.citizen_office_date || null,
+        theory_completion_date: editStudentProfile.theory_completion_date || null,
         theory_exam_expiry: theoryExpiryCalculated || null,
-        theory_passed_date: editStudentProfile.theory_passed_date,
+        theory_passed_date: editStudentProfile.theory_passed_date || null,
+        practical_passed_date: editStudentProfile.practical_passed_date || null,
         practical_exam_expiry: practicalExpiryCalculated || null,
-        license_application_expiry: editStudentProfile.license_application_expiry,
+        license_application_expiry: editStudentProfile.license_application_expiry || null,
         notes: editStudentProfile.notes,
       })
       .eq("id", editStudentProfile.id);
@@ -457,6 +465,7 @@ export default function Home() {
       nachtMin: 0,
       pruefungCount: 0,
       totalMin: 0,
+      firstLessonDate: "",
     };
 
     studentApts.forEach((apt) => {
@@ -465,6 +474,9 @@ export default function Home() {
         stats.pruefungCount += 1;
       } else {
         stats.totalMin += dur;
+        if (apt.date && (!stats.firstLessonDate || apt.date < stats.firstLessonDate)) {
+          stats.firstLessonDate = apt.date;
+        }
         if (apt.drive_type === "Überlandfahrt") stats.ueberlandMin += dur;
         else if (apt.drive_type === "Autobahnfahrt") stats.autobahnMin += dur;
         else if (apt.drive_type === "Nachtfahrt") stats.nachtMin += dur;
@@ -473,6 +485,56 @@ export default function Home() {
     });
 
     return stats;
+  };
+
+  // Hilfsfunktion: Differenz zwischen zwei YYYY-MM-DD Daten in Monaten (1 Monat = 30,4375 Tage)
+  const diffInMonths = (startDateStr: string, endDateStr: string): number | null => {
+    if (!startDateStr || !endDateStr) return null;
+    const start = new Date(`${startDateStr}T00:00:00`);
+    const end = new Date(`${endDateStr}T00:00:00`);
+    if (isNaN(start.getTime()) || isNaN(end.getTime())) return null;
+    const diffDays = (end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24);
+    if (diffDays < 0) return null;
+    return diffDays / 30.4375;
+  };
+
+  // Einzelne Zeitrahmen eines Schülers berechnen (in Monaten)
+  const getStudentTimeframes = (student: any) => {
+    const stats = getStudentDrivingStats(student.id);
+
+    // 1. Abschluss der Theorie bis bestandene Theorieprüfung
+    const theoryToExamMonths = diffInMonths(
+      student.theory_completion_date,
+      student.theory_passed_date
+    );
+
+    // 2. Erste Fahrstunde bis bestandene Praxisprüfung
+    const firstDriveToPracticalMonths = diffInMonths(
+      stats.firstLessonDate,
+      student.practical_passed_date
+    );
+
+    // 3. Anmeldung beim Bürgeramt bis bestandene Praxisprüfung
+    // Fallback: Falls Anmeldung Bürgeramt nicht eingetragen ist, wird Zulassung bis minus 1 Jahr genutzt
+    let registrationStart = student.citizen_office_date;
+    if (!registrationStart && student.license_application_expiry) {
+      const expObj = new Date(`${student.license_application_expiry}T00:00:00`);
+      if (!isNaN(expObj.getTime())) {
+        expObj.setFullYear(expObj.getFullYear() - 1);
+        registrationStart = formatDateString(expObj);
+      }
+    }
+    const registrationToPracticalMonths = diffInMonths(
+      registrationStart,
+      student.practical_passed_date
+    );
+
+    return {
+      firstLessonDate: stats.firstLessonDate,
+      theoryToExamMonths,
+      firstDriveToPracticalMonths,
+      registrationToPracticalMonths,
+    };
   };
 
   // Durchschnitt der Übungsminuten NUR über abgeschlossene Ausbildungen
@@ -489,6 +551,39 @@ export default function Home() {
       count: completedStudents.length,
       avgUebungMin: totalUebungMin / completedStudents.length,
     };
+  };
+
+  // Durchschnittliche Zeitfenster (in Monaten) NUR über abgeschlossene Ausbildungen
+  const getCompletedTimeframeAverages = () => {
+    const completedStudents = students.filter((s) => Boolean(s.is_completed));
+    const t1Values: number[] = [];
+    const t2Values: number[] = [];
+    const t3Values: number[] = [];
+
+    completedStudents.forEach((student) => {
+      const tf = getStudentTimeframes(student);
+      if (tf.theoryToExamMonths !== null) t1Values.push(tf.theoryToExamMonths);
+      if (tf.firstDriveToPracticalMonths !== null) t2Values.push(tf.firstDriveToPracticalMonths);
+      if (tf.registrationToPracticalMonths !== null) t3Values.push(tf.registrationToPracticalMonths);
+    });
+
+    const avg = (arr: number[]) =>
+      arr.length > 0 ? arr.reduce((sum, v) => sum + v, 0) / arr.length : null;
+
+    return {
+      completedCount: completedStudents.length,
+      t1Avg: avg(t1Values),
+      t1Count: t1Values.length,
+      t2Avg: avg(t2Values),
+      t2Count: t2Values.length,
+      t3Avg: avg(t3Values),
+      t3Count: t3Values.length,
+    };
+  };
+
+  const formatMonths = (months: number | null) => {
+    if (months === null) return "—";
+    return `${months.toFixed(1).replace(".", ",")} Mon.`;
   };
 
   const formatLessonUnits = (mins: number) => {
@@ -784,7 +879,7 @@ export default function Home() {
               checked={newIsCompleted} onChange={(e) => setNewIsCompleted(e.target.checked)}
             />
             <span className="text-xs font-bold text-zinc-700 flex items-center gap-1">
-              <CheckCircle size={14} className="text-green-600" /> Ausbildung abgeschlossen (für Übungsstunden-Schnitt)
+              <CheckCircle size={14} className="text-green-600" /> Ausbildung abgeschlossen (für Schnitt-Vergleich)
             </span>
           </label>
 
@@ -835,6 +930,24 @@ export default function Home() {
           <div className="space-y-2 bg-[#f7f5f0] p-2 rounded-lg border border-zinc-200">
             <div className="grid grid-cols-2 gap-2">
               <div>
+                <label className="block text-[10px] font-bold text-zinc-600 uppercase">Anmeldung Bürgeramt</label>
+                <input 
+                  type="date" 
+                  className="w-full bg-white border border-zinc-300 rounded py-1 px-1 text-zinc-800 text-xs mt-1"
+                  value={newCitizenOfficeDate} onChange={(e) => setNewCitizenOfficeDate(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-red-600 uppercase">Zulassung bis</label>
+                <input 
+                  type="date" 
+                  className="w-full bg-white border border-zinc-300 rounded py-1 px-1 text-zinc-800 text-xs mt-1"
+                  value={newLicenseExpiry} onChange={(e) => setNewLicenseExpiry(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
                 <label className="block text-[10px] font-bold text-zinc-600 uppercase">Theorie-Abschluss</label>
                 <input 
                   type="date" 
@@ -852,11 +965,11 @@ export default function Home() {
               </div>
             </div>
             <div>
-              <label className="block text-[10px] font-bold text-red-600 uppercase">Zulassung bis</label>
+              <label className="block text-[10px] font-bold text-green-700 uppercase">Praxis bestanden</label>
               <input 
                 type="date" 
                 className="w-full bg-white border border-zinc-300 rounded py-1 px-1 text-zinc-800 text-xs mt-1"
-                value={newLicenseExpiry} onChange={(e) => setNewLicenseExpiry(e.target.value)}
+                value={newPracticalPassedDate} onChange={(e) => setNewPracticalPassedDate(e.target.value)}
               />
             </div>
           </div>
@@ -1115,6 +1228,8 @@ export default function Home() {
         const stats = getStudentDrivingStats(viewingStudent.id);
         const completedAvg = getCompletedPracticeAverage();
         const uebungDiffMin = stats.uebungMin - completedAvg.avgUebungMin;
+        const studentTf = getStudentTimeframes(viewingStudent);
+        const tfAvgs = getCompletedTimeframeAverages();
         return (
           <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
             <div className="bg-white max-w-lg w-full p-6 rounded-xl shadow-2xl border border-zinc-300 relative max-h-[90vh] overflow-y-auto">
@@ -1236,7 +1351,72 @@ export default function Home() {
                   )}
                 </div>
 
+                {/* Zeitlicher Rahmen (in Monaten) + Schnitt abgeschlossener Ausbildungen */}
+                <div className="border-t border-zinc-200 pt-3">
+                  <div className="flex justify-between items-center mb-2 gap-2 flex-wrap">
+                    <span className="block text-[10px] font-bold text-zinc-600 uppercase flex items-center gap-1">
+                      <Clock size={12} className="text-zinc-500" /> Zeitlicher Rahmen (in Monaten)
+                    </span>
+                    <span className="text-[10px] font-bold text-zinc-500">
+                      Schüler vs. Ø Abgeschlossen
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5 text-xs">
+                    {/* 1. Theorie-Abschluss bis bestandene Theorieprüfung */}
+                    <div className="bg-white p-2 rounded border border-zinc-200 flex items-center justify-between gap-2">
+                      <div>
+                        <span className="font-bold text-zinc-800 block">1. Theorie-Abschluss → Theorieprüfung</span>
+                        <span className="text-[10px] text-zinc-500">
+                          Ø Abgeschlossen ({tfAvgs.t1Count}): <strong>{formatMonths(tfAvgs.t1Avg)}</strong>
+                        </span>
+                      </div>
+                      <span className="font-black text-zinc-900 bg-[#f4f2ec] px-2 py-1 rounded shrink-0">
+                        {formatMonths(studentTf.theoryToExamMonths)}
+                      </span>
+                    </div>
+
+                    {/* 2. Erste Fahrstunde bis bestandene Praxisprüfung */}
+                    <div className="bg-white p-2 rounded border border-zinc-200 flex items-center justify-between gap-2">
+                      <div>
+                        <span className="font-bold text-zinc-800 block">2. Erste Fahrstunde → Praxisprüfung</span>
+                        <span className="text-[10px] text-zinc-500">
+                          Ø Abgeschlossen ({tfAvgs.t2Count}): <strong>{formatMonths(tfAvgs.t2Avg)}</strong>
+                          {studentTf.firstLessonDate && ` · Start: ${formatDateGerman(studentTf.firstLessonDate)}`}
+                        </span>
+                      </div>
+                      <span className="font-black text-zinc-900 bg-[#f4f2ec] px-2 py-1 rounded shrink-0">
+                        {formatMonths(studentTf.firstDriveToPracticalMonths)}
+                      </span>
+                    </div>
+
+                    {/* 3. Anmeldung Bürgeramt bis bestandene Praxisprüfung */}
+                    <div className="bg-white p-2 rounded border border-zinc-200 flex items-center justify-between gap-2">
+                      <div>
+                        <span className="font-bold text-zinc-800 block">3. Bürgeramt (Zulassung) → Praxisprüfung</span>
+                        <span className="text-[10px] text-zinc-500">
+                          Ø Abgeschlossen ({tfAvgs.t3Count}): <strong>{formatMonths(tfAvgs.t3Avg)}</strong>
+                        </span>
+                      </div>
+                      <span className="font-black text-zinc-900 bg-[#f4f2ec] px-2 py-1 rounded shrink-0">
+                        {formatMonths(studentTf.registrationToPracticalMonths)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Meilensteine & Fristen */}
                 <div className="border-t border-zinc-200 pt-3 space-y-2">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <span className="block text-[10px] font-bold text-zinc-600 uppercase">Anmeldung Bürgeramt</span>
+                      <p className="font-bold text-zinc-900">{formatDateGerman(viewingStudent.citizen_office_date)}</p>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-bold text-red-600 uppercase">Zulassung Frist</span>
+                      <p className="font-bold text-zinc-900">{formatDateGerman(viewingStudent.license_application_expiry)}</p>
+                    </div>
+                  </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <span className="block text-[10px] font-bold text-zinc-600 uppercase">Theorie-Abschluss</span>
@@ -1254,8 +1434,8 @@ export default function Home() {
                     </div>
                   </div>
                   <div>
-                    <span className="block text-[10px] font-bold text-red-600 uppercase">Zulassung Frist</span>
-                    <p className="font-bold text-zinc-900">{formatDateGerman(viewingStudent.license_application_expiry)}</p>
+                    <span className="block text-[10px] font-bold text-green-700 uppercase">Praxis bestanden</span>
+                    <p className="font-bold text-zinc-900">{formatDateGerman(viewingStudent.practical_passed_date)}</p>
                   </div>
                 </div>
 
@@ -1434,6 +1614,26 @@ export default function Home() {
               <div className="space-y-2 bg-[#f7f5f0] p-2 rounded border border-zinc-200">
                 <div className="grid grid-cols-2 gap-2">
                   <div>
+                    <label className="block text-[10px] font-bold text-zinc-600 uppercase">Anmeldung Bürgeramt</label>
+                    <input 
+                      type="date" 
+                      className="w-full bg-white border border-zinc-300 rounded py-1 px-1 text-zinc-800 text-xs mt-1"
+                      value={editStudentProfile.citizen_office_date || ""} 
+                      onChange={(e) => setEditStudentProfile({...editStudentProfile, citizen_office_date: e.target.value})}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-red-600 uppercase">Zulassung bis</label>
+                    <input 
+                      type="date" 
+                      className="w-full bg-white border border-zinc-300 rounded py-1 px-1 text-zinc-800 text-xs mt-1"
+                      value={editStudentProfile.license_application_expiry || ""} 
+                      onChange={(e) => setEditStudentProfile({...editStudentProfile, license_application_expiry: e.target.value})}
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
                     <label className="block text-[10px] font-bold text-zinc-600 uppercase">Theorie-Abschluss</label>
                     <input 
                       type="date" 
@@ -1453,12 +1653,12 @@ export default function Home() {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-red-600 uppercase">Zulassung bis</label>
+                  <label className="block text-[10px] font-bold text-green-700 uppercase">Praxis bestanden</label>
                   <input 
                     type="date" 
                     className="w-full bg-white border border-zinc-300 rounded py-1 px-1 text-zinc-800 text-xs mt-1"
-                    value={editStudentProfile.license_application_expiry || ""} 
-                    onChange={(e) => setEditStudentProfile({...editStudentProfile, license_application_expiry: e.target.value})}
+                    value={editStudentProfile.practical_passed_date || ""} 
+                    onChange={(e) => setEditStudentProfile({...editStudentProfile, practical_passed_date: e.target.value})}
                   />
                 </div>
               </div>
