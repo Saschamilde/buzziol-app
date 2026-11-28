@@ -289,7 +289,7 @@ export default function Home() {
 
       if (tokenToClaim) {
         const { data: claimedOk, error: rpcErr } = await supabase.rpc("claim_student_invite", {
-          p_token: tokenToClaim,
+          p_token: String(tokenToClaim),
           p_full_name:
             regFirstName && regLastName
               ? `${regFirstName.trim()} ${regLastName.trim()}`
@@ -483,7 +483,7 @@ export default function Home() {
       password: regPassword,
       options: {
         data: {
-          invite_token: inviteToken,
+          invite_token: String(inviteToken),
           login_name: computedLoginName,
           full_name: correctedFullName,
           birth_date: regBirthDate,
@@ -514,7 +514,7 @@ export default function Home() {
     }
 
     const { data: claimed, error: claimError } = await supabase.rpc("claim_student_invite", {
-      p_token: inviteToken,
+      p_token: String(inviteToken),
       p_full_name: correctedFullName,
       p_birth_date: regBirthDate,
       p_login_id: computedLoginName,
