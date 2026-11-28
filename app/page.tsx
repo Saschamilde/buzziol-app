@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { createClient } from "@supabase/supabase-js";
-import { User, Clock, CalendarDays, Calendar as CalendarIcon, ListTodo, Car, UserPlus, Trash2, KeyRound, ChevronLeft, ChevronRight, MapPin, Pencil, X, Eye, Phone, Mail, MapPinned, Building2, Calendar, FileText, AlertTriangle, CheckCircle } from "lucide-react";
+import { User, Clock, CalendarDays, Calendar as CalendarIcon, ListTodo, Car, UserPlus, Trash2, KeyRound, ChevronLeft, ChevronRight, MapPin, Pencil, X, Eye, Phone, Mail, MapPinned, Building2, Calendar, FileText, AlertTriangle, CheckCircle, Lock, LogOut } from "lucide-react";
 
 // 1. Supabase Verbindung
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
@@ -10,6 +10,13 @@ const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
 const supabase = createClient(supabaseUrl, supabaseKey);
 
 export default function Home() {
+  // Authentifizierung (Login-Schutz)
+  const [session, setSession] = useState<any>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginError, setLoginError] = useState("");
+
   const [students, setStudents] = useState<any[]>([]);
   const [appointments, setAppointments] = useState<any[]>([]);
   
@@ -69,8 +76,47 @@ export default function Home() {
 
   useEffect(() => {
     setMounted(true);
-    fetchData();
+
+    // Aktuelle Sitzung prüfen
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setSession(session);
+      setAuthLoading(false);
+      if (session) {
+        fetchData();
+      }
+    });
+
+    // Auf Login / Logout reagieren
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSession(session);
+      if (session) {
+        fetchData();
+      } else {
+        setStudents([]);
+        setAppointments([]);
+      }
+    });
+
+    return () => subscription.unsubscribe();
   }, []);
+
+  // Login ausführen
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError("");
+    const { error } = await supabase.auth.signInWithPassword({
+      email: loginEmail.trim(),
+      password: loginPassword,
+    });
+    if (error) {
+      setLoginError("Anmeldung fehlgeschlagen: E-Mail oder Passwort falsch.");
+    }
+  };
+
+  // Logout ausführen
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+  };
 
   // 15-Minuten-Slots von 07:00 bis 00:00 Uhr
   const timeSlots: { time: string; isFullHour: boolean }[] = [];
@@ -420,10 +466,78 @@ export default function Home() {
     return { borderStyle, bgStyle, timeTextBg };
   };
 
+  // Ladebildschirm während Session-Check
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#f7f5f0] flex items-center justify-center text-zinc-600 font-semibold">
+        Wird geladen...
+      </div>
+    );
+  }
+
+  // Login-Bildschirm, falls nicht eingeloggt
+  if (!session) {
+    return (
+      <div className="min-h-screen bg-[#f7f5f0] text-zinc-900 p-4 font-sans flex flex-col items-center justify-center">
+        <div className="max-w-sm w-full bg-white p-8 rounded-xl shadow-xl border border-zinc-200">
+          <div className="flex flex-col items-center border-b-4 border-red-600 pb-4 mb-6">
+            <img src="/logo.png" alt="Buzziol Fahrschule Logo" className="h-14 object-contain mb-2" />
+            <p className="text-zinc-500 text-xs font-bold uppercase tracking-wider flex items-center gap-1">
+              <Lock size={13} className="text-red-600" /> Geschützter Bereich
+            </p>
+          </div>
+
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase">E-Mail</label>
+              <input
+                type="email"
+                required
+                className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm focus:outline-none focus:border-yellow-600"
+                value={loginEmail}
+                onChange={(e) => setLoginEmail(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase">Passwort</label>
+              <input
+                type="password"
+                required
+                className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm focus:outline-none focus:border-yellow-600"
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+              />
+            </div>
+
+            {loginError && (
+              <p className="text-xs font-semibold text-red-600 text-center">{loginError}</p>
+            )}
+
+            <button
+              type="submit"
+              className="w-full bg-yellow-500 hover:bg-yellow-400 text-zinc-950 font-bold py-3 rounded-lg transition-all active:scale-95 shadow-md text-sm"
+            >
+              ANMELDEN
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#f7f5f0] text-zinc-900 p-4 font-sans pb-20">
       {/* Header */}
-      <div className="max-w-6xl mx-auto mt-6 border-b-4 border-red-600 pb-4 mb-8 flex flex-col items-center">
+      <div className="max-w-6xl mx-auto mt-6 border-b-4 border-red-600 pb-4 mb-8 flex flex-col items-center relative">
+        <button
+          onClick={handleLogout}
+          className="sm:absolute sm:right-0 sm:top-0 mb-3 sm:mb-0 bg-zinc-200 hover:bg-zinc-300 text-zinc-800 text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors"
+          title="Abmelden"
+        >
+          <LogOut size={14} /> Abmelden
+        </button>
+
         <img 
           src="/logo.png" 
           alt="Buzziol Fahrschule Logo" 
