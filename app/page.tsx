@@ -980,10 +980,14 @@ export default function Home() {
   };
 
   // Kartendesign im Kalender: NUR "Prüfung" (praktische Prüfung) pulsiert
-  const getCardDesign = (carName: string, driveType: string) => {
-    let borderStyle = "border-[10px] border-[#3f3f46] shadow-2xl"; 
+  const getCardDesign = (carName: string, driveType: string, isCompact = false) => {
+    let borderStyle = isCompact
+      ? "border-[3px] border-[#3f3f46] shadow-md"
+      : "border-[10px] border-[#3f3f46] shadow-2xl";
     if (carName === "Schalter") {
-      borderStyle = "border-[10px] border-white shadow-2xl"; 
+      borderStyle = isCompact
+        ? "border-[3px] border-white shadow-md"
+        : "border-[10px] border-white shadow-2xl";
     }
 
     let bgStyle = "bg-orange-500 text-white"; 
@@ -1742,11 +1746,12 @@ export default function Home() {
                       const slotIndex = startOffsetMin / 15;
                       const durationMin = Math.max(15, endMin - startMin);
                       const slotSpan = durationMin / 15;
+                      const isCompact = durationMin <= 15;
 
                       const topPx = slotIndex * 34;
                       const heightPx = slotSpan * 34 - 2;
 
-                      const design = getCardDesign(apt.car, apt.drive_type);
+                      const design = getCardDesign(apt.car, apt.drive_type, isCompact);
                       const linkedVehicle = vehicles.find((v) => String(v.id) === String(apt.vehicle_id));
                       const plateLabel = apt.license_plate || linkedVehicle?.license_plate;
                       const driveBadgeLabel =
@@ -1755,6 +1760,55 @@ export default function Home() {
                           : apt.drive_type === "Abschlussfahrt B197"
                           ? "B197 Testfahrt (15 Min.)"
                           : apt.drive_type;
+
+                      if (isCompact) {
+                        return (
+                          <div
+                            key={apt.id}
+                            className={`group absolute left-1 right-1 px-1.5 py-0.5 rounded z-20 flex items-center justify-between gap-1 ${design.borderStyle} ${design.bgStyle}`}
+                            style={{
+                              top: `${topPx}px`,
+                              height: `${heightPx}px`,
+                            }}
+                          >
+                            <div className="flex items-center gap-1 min-w-0">
+                              <span className={`font-bold text-[9px] px-1 rounded shrink-0 ${design.timeTextBg}`}>
+                                {formatTime(apt.start_time)}
+                              </span>
+                              <span className="font-black text-[11px] truncate">
+                                {apt.students?.name}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              <button
+                                onClick={() => openEditModal(apt)}
+                                className="text-current opacity-80 hover:opacity-100 p-0.5"
+                                title="Bearbeiten"
+                              >
+                                <Pencil size={11} />
+                              </button>
+                              <button
+                                onClick={() => handleDelete(apt.id)}
+                                className="text-current opacity-80 hover:opacity-100 p-0.5"
+                                title="Löschen"
+                              >
+                                <Trash2 size={11} />
+                              </button>
+                            </div>
+
+                            {/* Detail-Popout beim Darüberfahren */}
+                            <div className="hidden group-hover:flex flex-col gap-0.5 absolute left-0 top-full mt-1 bg-zinc-900 text-white text-[10px] p-2 rounded-lg shadow-xl border border-zinc-700 z-40 min-w-[180px] pointer-events-none">
+                              <span className="font-bold text-yellow-300">
+                                {formatTime(apt.start_time)} - {formatTime(apt.end_time)} · {apt.students?.name}
+                              </span>
+                              <span>{driveBadgeLabel}</span>
+                              <span>🚗 {apt.car}{plateLabel ? ` (${plateLabel})` : ""}</span>
+                              {apt.pickup_location && <span>📍 {apt.pickup_location}</span>}
+                            </div>
+                          </div>
+                        );
+                      }
 
                       return (
                         <div 
