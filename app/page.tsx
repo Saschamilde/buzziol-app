@@ -443,6 +443,39 @@ export default function Home() {
     return parseInt(parts[0]) * 60 + parseInt(parts[1]);
   };
 
+  // Fahrstunden-Statistik für einen Schüler berechnen (in Minuten und 45-Min-Einheiten)
+  const getStudentDrivingStats = (studentId: string) => {
+    const studentApts = appointments.filter((apt) => apt.student_id === studentId);
+    const stats = {
+      uebungMin: 0,
+      ueberlandMin: 0,
+      autobahnMin: 0,
+      nachtMin: 0,
+      pruefungCount: 0,
+      totalMin: 0,
+    };
+
+    studentApts.forEach((apt) => {
+      const dur = Math.max(0, timeToMinutes(apt.end_time) - timeToMinutes(apt.start_time));
+      if (apt.drive_type === "Prüfung") {
+        stats.pruefungCount += 1;
+      } else {
+        stats.totalMin += dur;
+        if (apt.drive_type === "Überlandfahrt") stats.ueberlandMin += dur;
+        else if (apt.drive_type === "Autobahnfahrt") stats.autobahnMin += dur;
+        else if (apt.drive_type === "Nachtfahrt") stats.nachtMin += dur;
+        else stats.uebungMin += dur;
+      }
+    });
+
+    return stats;
+  };
+
+  const formatLessonUnits = (mins: number) => {
+    const units = (mins / 45).toFixed(1).replace(".0", "").replace(".", ",");
+    return `${units} Std. (${mins} Min.)`;
+  };
+
   const getCardDesign = (carName: string, driveType: string) => {
     let borderStyle = "border-[10px] border-[#3f3f46] shadow-2xl"; 
     if (carName === "Schalter") {
@@ -1036,108 +1069,144 @@ export default function Home() {
       </div>
 
       {/* SCHÜLER PROFIL MODAL (ANSICHT) */}
-      {viewingStudent && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white max-w-lg w-full p-6 rounded-xl shadow-2xl border border-zinc-300 relative">
-            <button onClick={() => setViewingStudent(null)} className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-700 p-1">
-              <X size={20} />
-            </button>
+      {viewingStudent && (() => {
+        const stats = getStudentDrivingStats(viewingStudent.id);
+        return (
+          <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+            <div className="bg-white max-w-lg w-full p-6 rounded-xl shadow-2xl border border-zinc-300 relative max-h-[90vh] overflow-y-auto">
+              <button onClick={() => setViewingStudent(null)} className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-700 p-1">
+                <X size={20} />
+              </button>
 
-            <div className="flex items-center gap-3 mb-6">
-              <div className="w-12 h-12 bg-yellow-500/20 text-yellow-800 rounded-full flex items-center justify-center font-black text-xl">
-                {viewingStudent.name.charAt(0).toUpperCase()}
-              </div>
-              <div>
-                <h2 className="text-xl font-bold text-zinc-900">{viewingStudent.name}</h2>
-                {viewingStudent.has_glasses && <span className="bg-blue-100 text-blue-800 text-xs px-2 py-0.5 rounded-full font-bold">👓 Sehhilfe erforderlich</span>}
-              </div>
-            </div>
-
-            <div className="space-y-4 text-sm bg-[#f7f5f0] p-4 rounded-xl border border-zinc-200">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <span className="block text-[10px] font-bold text-zinc-400 uppercase">Geburtsdatum</span>
-                  <p className="font-semibold text-zinc-800">{formatDateGerman(viewingStudent.birth_date)}</p>
+              <div className="flex items-center gap-3 mb-5">
+                <div className="w-12 h-12 bg-yellow-500/20 text-yellow-800 rounded-full flex items-center justify-center font-black text-xl">
+                  {viewingStudent.name.charAt(0).toUpperCase()}
                 </div>
                 <div>
-                  <span className="block text-[10px] font-bold text-zinc-400 uppercase">Telefon</span>
-                  <p className="font-semibold text-zinc-800 flex items-center gap-1"><Phone size={13}/> {viewingStudent.phone || "Nicht angegeben"}</p>
+                  <h2 className="text-xl font-bold text-zinc-900">{viewingStudent.name}</h2>
+                  {viewingStudent.has_glasses && <span className="bg-blue-100 text-blue-800 text-xs px-2 py-0.5 rounded-full font-bold">👓 Sehhilfe erforderlich</span>}
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <span className="block text-[10px] font-bold text-zinc-400 uppercase">E-Mail</span>
-                  <p className="font-semibold text-zinc-800 flex items-center gap-1"><Mail size={13}/> {viewingStudent.email || "Nicht angegeben"}</p>
-                </div>
-                <div>
-                  <span className="block text-[10px] font-bold text-zinc-400 uppercase">Adresse</span>
-                  <p className="font-semibold text-zinc-800 flex items-center gap-1">
-                    <MapPinned size={13}/> 
-                    {viewingStudent.street || viewingStudent.postal_code || viewingStudent.city 
-                      ? `${viewingStudent.street || ''}, ${viewingStudent.postal_code || ''} ${viewingStudent.city || ''}`
-                      : "Nicht angegeben"}
-                  </p>
-                </div>
-              </div>
-
-              <div>
-                <span className="block text-[10px] font-bold text-zinc-400 uppercase">Arbeitsort / Schule</span>
-                <p className="font-semibold text-zinc-800 flex items-center gap-1"><Building2 size={13}/> {viewingStudent.school_or_workplace || "Nicht angegeben"}</p>
-              </div>
-
-              <div className="border-t border-zinc-200 pt-3 space-y-2">
+              <div className="space-y-4 text-sm bg-[#f7f5f0] p-4 rounded-xl border border-zinc-200">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <span className="block text-[10px] font-bold text-zinc-600 uppercase">Theorie-Abschluss</span>
-                    <p className="font-bold text-zinc-900">
-                      {formatDateGerman(viewingStudent.theory_completion_date)} 
-                      {viewingStudent.theory_completion_date && <span className="text-purple-700 font-normal block text-[11px]">Ablauf: {formatDateGerman(calculateTheoryExpiry(viewingStudent.theory_completion_date))}</span>}
-                    </p>
+                    <span className="block text-[10px] font-bold text-zinc-400 uppercase">Geburtsdatum</span>
+                    <p className="font-semibold text-zinc-800">{formatDateGerman(viewingStudent.birth_date)}</p>
                   </div>
                   <div>
-                    <span className="block text-[10px] font-bold text-zinc-600 uppercase">Theorie bestanden</span>
-                    <p className="font-bold text-zinc-900">
-                      {formatDateGerman(viewingStudent.theory_passed_date)}
-                      {viewingStudent.theory_passed_date && <span className="text-orange-700 font-normal block text-[11px]">Ablauf: {formatDateGerman(calculatePracticalExpiry(viewingStudent.theory_passed_date))}</span>}
+                    <span className="block text-[10px] font-bold text-zinc-400 uppercase">Telefon</span>
+                    <p className="font-semibold text-zinc-800 flex items-center gap-1"><Phone size={13}/> {viewingStudent.phone || "Nicht angegeben"}</p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <span className="block text-[10px] font-bold text-zinc-400 uppercase">E-Mail</span>
+                    <p className="font-semibold text-zinc-800 flex items-center gap-1"><Mail size={13}/> {viewingStudent.email || "Nicht angegeben"}</p>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] font-bold text-zinc-400 uppercase">Adresse</span>
+                    <p className="font-semibold text-zinc-800 flex items-center gap-1">
+                      <MapPinned size={13}/> 
+                      {viewingStudent.street || viewingStudent.postal_code || viewingStudent.city 
+                        ? `${viewingStudent.street || ''}, ${viewingStudent.postal_code || ''} ${viewingStudent.city || ''}`
+                        : "Nicht angegeben"}
                     </p>
                   </div>
                 </div>
+
                 <div>
-                  <span className="block text-[10px] font-bold text-red-600 uppercase">Zulassung Frist</span>
-                  <p className="font-bold text-zinc-900">{formatDateGerman(viewingStudent.license_application_expiry)}</p>
+                  <span className="block text-[10px] font-bold text-zinc-400 uppercase">Arbeitsort / Schule</span>
+                  <p className="font-semibold text-zinc-800 flex items-center gap-1"><Building2 size={13}/> {viewingStudent.school_or_workplace || "Nicht angegeben"}</p>
                 </div>
+
+                {/* Fahrstunden-Übersicht (45-Minuten-Einheiten) */}
+                <div className="border-t border-zinc-200 pt-3">
+                  <div className="flex justify-between items-center mb-2">
+                    <span className="block text-[10px] font-bold text-zinc-600 uppercase">Fahrstunden-Übersicht (à 45 Min.)</span>
+                    <span className="text-[11px] font-black text-zinc-900 bg-yellow-500/30 px-2 py-0.5 rounded">
+                      Gesamt: {formatLessonUnits(stats.totalMin)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="bg-white p-2 rounded border border-zinc-200 flex justify-between items-center">
+                      <span className="font-bold text-orange-600">Übung</span>
+                      <span className="font-semibold text-zinc-800">{formatLessonUnits(stats.uebungMin)}</span>
+                    </div>
+                    <div className="bg-white p-2 rounded border border-zinc-200 flex justify-between items-center">
+                      <span className="font-bold text-green-600">Überland (5)</span>
+                      <span className="font-semibold text-zinc-800">{formatLessonUnits(stats.ueberlandMin)}</span>
+                    </div>
+                    <div className="bg-white p-2 rounded border border-zinc-200 flex justify-between items-center">
+                      <span className="font-bold text-blue-600">Autobahn (4)</span>
+                      <span className="font-semibold text-zinc-800">{formatLessonUnits(stats.autobahnMin)}</span>
+                    </div>
+                    <div className="bg-white p-2 rounded border border-zinc-200 flex justify-between items-center">
+                      <span className="font-bold text-yellow-600">Nacht (3)</span>
+                      <span className="font-semibold text-zinc-800">{formatLessonUnits(stats.nachtMin)}</span>
+                    </div>
+                  </div>
+                  {stats.pruefungCount > 0 && (
+                    <p className="text-[11px] font-bold text-red-600 mt-1.5">
+                      Eingetragene Prüfungen: {stats.pruefungCount}
+                    </p>
+                  )}
+                </div>
+
+                <div className="border-t border-zinc-200 pt-3 space-y-2">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <span className="block text-[10px] font-bold text-zinc-600 uppercase">Theorie-Abschluss</span>
+                      <p className="font-bold text-zinc-900">
+                        {formatDateGerman(viewingStudent.theory_completion_date)} 
+                        {viewingStudent.theory_completion_date && <span className="text-purple-700 font-normal block text-[11px]">Ablauf: {formatDateGerman(calculateTheoryExpiry(viewingStudent.theory_completion_date))}</span>}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-bold text-zinc-600 uppercase">Theorie bestanden</span>
+                      <p className="font-bold text-zinc-900">
+                        {formatDateGerman(viewingStudent.theory_passed_date)}
+                        {viewingStudent.theory_passed_date && <span className="text-orange-700 font-normal block text-[11px]">Ablauf: {formatDateGerman(calculatePracticalExpiry(viewingStudent.theory_passed_date))}</span>}
+                      </p>
+                    </div>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] font-bold text-red-600 uppercase">Zulassung Frist</span>
+                    <p className="font-bold text-zinc-900">{formatDateGerman(viewingStudent.license_application_expiry)}</p>
+                  </div>
+                </div>
+
+                {viewingStudent.notes && (
+                  <div className="border-t border-zinc-200 pt-3">
+                    <span className="block text-[10px] font-bold text-zinc-400 uppercase">Notizen</span>
+                    <p className="text-zinc-700 text-xs mt-1 whitespace-pre-wrap">{viewingStudent.notes}</p>
+                  </div>
+                )}
               </div>
 
-              {viewingStudent.notes && (
-                <div className="border-t border-zinc-200 pt-3">
-                  <span className="block text-[10px] font-bold text-zinc-400 uppercase">Notizen</span>
-                  <p className="text-zinc-700 text-xs mt-1 whitespace-pre-wrap">{viewingStudent.notes}</p>
-                </div>
-              )}
-            </div>
-
-            <div className="flex gap-2 mt-6">
-              <button 
-                onClick={() => {
-                  const s = viewingStudent;
-                  const { first, last } = splitFullName(s.name);
-                  const { street, number } = splitStreetAndNumber(s.street);
-                  setEditFirstName(first);
-                  setEditLastName(last);
-                  setEditStreetName(street);
-                  setEditHouseNumber(number);
-                  setViewingStudent(null);
-                  setEditStudentProfile(s);
-                }} 
-                className="w-full bg-yellow-500 hover:bg-yellow-400 text-zinc-950 font-bold py-2.5 rounded-lg text-sm transition-all shadow-md"
-              >
-                Profil bearbeiten
-              </button>
+              <div className="flex gap-2 mt-6">
+                <button 
+                  onClick={() => {
+                    const s = viewingStudent;
+                    const { first, last } = splitFullName(s.name);
+                    const { street, number } = splitStreetAndNumber(s.street);
+                    setEditFirstName(first);
+                    setEditLastName(last);
+                    setEditStreetName(street);
+                    setEditHouseNumber(number);
+                    setViewingStudent(null);
+                    setEditStudentProfile(s);
+                  }} 
+                  className="w-full bg-yellow-500 hover:bg-yellow-400 text-zinc-950 font-bold py-2.5 rounded-lg text-sm transition-all shadow-md"
+                >
+                  Profil bearbeiten
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* SCHÜLER PROFIL BEARBEITEN MODAL */}
       {editStudentProfile && (
