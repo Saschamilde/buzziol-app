@@ -162,6 +162,10 @@ export default function Home() {
       const end = addMinutesToTime(startHour, startMinute, 60);
       setEndHour(end.hour);
       setEndMinute(end.minute);
+    } else {
+      // Bei Wechsel von 5-Min.-Prüfungsminute auf reguläre 15-Min.-Fahrt auf gültige 15er-Minute runden
+      const roundedM = String(Math.floor(parseInt(startMinute, 10) / 15) * 15).padStart(2, "0");
+      setStartMinute(roundedM);
     }
   };
 
@@ -180,6 +184,9 @@ export default function Home() {
       const end = addMinutesToTime(editStartHour, editStartMinute, 60);
       setEditEndHour(end.hour);
       setEditEndMinute(end.minute);
+    } else {
+      const roundedM = String(Math.floor(parseInt(editStartMinute, 10) / 15) * 15).padStart(2, "0");
+      setEditStartMinute(roundedM);
     }
   };
 
@@ -357,7 +364,8 @@ export default function Home() {
   timeSlots.push({ time: "00:00", isFullHour: true });
 
   const hours = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
-  const minutes = ["00", "15", "30", "45"];
+  const minutes15 = ["00", "15", "30", "45"];
+  const minutes5 = ["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"];
 
   // Hilfsfunktion: Wandelt YYYY-MM-DD in DD.MM.YYYY um
   const formatDateGerman = (dateString: string) => {
@@ -1012,10 +1020,12 @@ export default function Home() {
   const selectedStudentObj = students.find((s) => String(s.id) === String(selectedStudent));
   const allowedCarsForCreate = getAllowedCarsForClass(selectedStudentObj?.license_class);
   const matchingVehiclesForCreate = getMatchingVehiclesForClass(selectedStudentObj?.license_class);
+  const createMinuteOptions = driveType === "Prüfung" ? minutes5 : minutes15;
 
   const editStudentObj = students.find((s) => String(s.id) === String(editStudentId));
   const allowedCarsForEdit = getAllowedCarsForClass(editStudentObj?.license_class);
   const matchingVehiclesForEdit = getMatchingVehiclesForClass(editStudentObj?.license_class);
+  const editMinuteOptions = editDriveType === "Prüfung" ? minutes5 : minutes15;
 
   // Ladebildschirm während Session-Check
   if (authLoading) {
@@ -1193,7 +1203,7 @@ export default function Home() {
             )}
             {driveType === "Prüfung" && (
               <p className="text-[11px] text-red-700 font-semibold mt-1">
-                Amtliche Fahrprüfung: Belegt 60 Min. im Kalender, zählt in Statistiken als 55 Min.
+                Startpunkt in 5-Min.-Schritten wählbar · Belegt 60 Min. im Kalender, zählt in Statistiken als 55 Min.
               </p>
             )}
           </div>
@@ -1235,13 +1245,15 @@ export default function Home() {
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wide">Von</label>
+              <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wide">
+                Von {driveType === "Prüfung" ? "(5 Min.)" : ""}
+              </label>
               <div className="grid grid-cols-2 gap-1">
                 <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-1 text-zinc-800 text-xs" value={startHour} onChange={(e) => handleStartHourChange(e.target.value)}>
                   {hours.map((h) => <option key={h} value={h}>{h}</option>)}
                 </select>
                 <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-1 text-zinc-800 text-xs text-center" value={startMinute} onChange={(e) => handleStartMinuteChange(e.target.value)}>
-                  {minutes.map((m) => <option key={m} value={m}>{m}</option>)}
+                  {createMinuteOptions.map((m) => <option key={m} value={m}>{m}</option>)}
                 </select>
               </div>
             </div>
@@ -1252,7 +1264,7 @@ export default function Home() {
                   {hours.map((h) => <option key={h} value={h}>{h}</option>)}
                 </select>
                 <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-1 text-zinc-800 text-xs text-center" value={endMinute} onChange={(e) => setEndMinute(e.target.value)}>
-                  {minutes.map((m) => <option key={m} value={m}>{m}</option>)}
+                  {createMinuteOptions.map((m) => <option key={m} value={m}>{m}</option>)}
                 </select>
               </div>
             </div>
@@ -2521,13 +2533,15 @@ export default function Home() {
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase tracking-wide">Von</label>
+                  <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase tracking-wide">
+                    Von {editDriveType === "Prüfung" ? "(5 Min.)" : ""}
+                  </label>
                   <div className="grid grid-cols-2 gap-1">
                     <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-1 text-zinc-800 text-xs" value={editStartHour} onChange={(e) => handleEditStartHourChange(e.target.value)}>
                       {hours.map((h) => <option key={h} value={h}>{h}</option>)}
                     </select>
                     <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-1 text-zinc-800 text-xs text-center" value={editStartMinute} onChange={(e) => handleEditStartMinuteChange(e.target.value)}>
-                      {minutes.map((m) => <option key={m} value={m}>{m}</option>)}
+                      {editMinuteOptions.map((m) => <option key={m} value={m}>{m}</option>)}
                     </select>
                   </div>
                 </div>
@@ -2538,7 +2552,7 @@ export default function Home() {
                       {hours.map((h) => <option key={h} value={h}>{h}</option>)}
                     </select>
                     <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-1 text-zinc-800 text-xs text-center" value={editEndMinute} onChange={(e) => setEditEndMinute(e.target.value)}>
-                      {minutes.map((m) => <option key={m} value={m}>{m}</option>)}
+                      {editMinuteOptions.map((m) => <option key={m} value={m}>{m}</option>)}
                     </select>
                   </div>
                 </div>
