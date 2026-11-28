@@ -14,7 +14,7 @@ const VEHICLE_COLORS = ["Weiß", "Cremé", "Anthrazit"] as const;
 const FUEL_TYPES = ["Diesel", "Benzin"] as const;
 const TRANSMISSIONS = ["Schalter", "Automatik"] as const;
 
-// Hilfsfunktion: Erlaubte Fahrzeuge je nach Führerscheinklasse
+// Hilfsfunktion: Erlaubte Getriebe je nach Führerscheinklasse
 const getAllowedCarsForClass = (licenseClass?: string): ("Automatik" | "Schalter")[] => {
   const cls = licenseClass || "Klasse B";
   if (cls === "Klasse B") return ["Schalter"];
@@ -67,6 +67,7 @@ export default function Home() {
 
   // Zustände für Termin-Formular
   const [selectedStudent, setSelectedStudent] = useState("");
+  const [selectedVehicleId, setSelectedVehicleId] = useState("");
   const [date, setDate] = useState("");
   const [startHour, setStartHour] = useState("08");
   const [startMinute, setStartMinute] = useState("00");
@@ -80,6 +81,7 @@ export default function Home() {
   // Zustände für das Termin-Bearbeiten-Modal
   const [editingApt, setEditingApt] = useState<any>(null);
   const [editStudentId, setEditStudentId] = useState("");
+  const [editVehicleId, setEditVehicleId] = useState("");
   const [editDate, setEditDate] = useState("");
   const [editStartHour, setEditStartHour] = useState("08");
   const [editStartMinute, setEditStartMinute] = useState("00");
@@ -128,25 +130,70 @@ export default function Home() {
     return () => subscription.unsubscribe();
   }, []);
 
-  // Fahrzeug automatisch an die Führerscheinklasse des ausgewählten Schülers anpassen
+  // Passende Fahrzeuge aus der Flotte für eine Führerscheinklasse filtern
+  const getMatchingVehiclesForClass = (licenseClass?: string) => {
+    const allowedTransmissions = getAllowedCarsForClass(licenseClass);
+    return vehicles.filter((v) => allowedTransmissions.includes(v.transmission));
+  };
+
+  // Fahrzeugauswahl beim Erstellen automatisch an die Führerscheinklasse anpassen
   const handleSelectStudentForAppointment = (studentId: string) => {
     setSelectedStudent(studentId);
     if (!studentId) return;
     const student = students.find((s) => String(s.id) === String(studentId));
     if (!student) return;
+
     const allowed = getAllowedCarsForClass(student.license_class);
-    if (!allowed.includes(car)) {
-      setCar(allowed[0]);
+    const matching = getMatchingVehiclesForClass(student.license_class);
+
+    if (matching.length > 0) {
+      const stillValid = matching.find((v) => String(v.id) === String(selectedVehicleId));
+      const chosen = stillValid || matching[0];
+      setSelectedVehicleId(chosen.id);
+      setCar(chosen.transmission === "Schalter" ? "Schalter" : "Automatik");
+    } else {
+      setSelectedVehicleId("");
+      if (!allowed.includes(car)) {
+        setCar(allowed[0]);
+      }
     }
   };
 
+  const handleSelectVehicleForAppointment = (vehicleId: string) => {
+    setSelectedVehicleId(vehicleId);
+    const v = vehicles.find((item) => String(item.id) === String(vehicleId));
+    if (v) {
+      setCar(v.transmission === "Schalter" ? "Schalter" : "Automatik");
+    }
+  };
+
+  // Fahrzeugauswahl beim Bearbeiten automatisch an die Führerscheinklasse anpassen
   const handleSelectEditStudentForAppointment = (studentId: string) => {
     setEditStudentId(studentId);
     const student = students.find((s) => String(s.id) === String(studentId));
     if (!student) return;
+
     const allowed = getAllowedCarsForClass(student.license_class);
-    if (!allowed.includes(editCar)) {
-      setEditCar(allowed[0]);
+    const matching = getMatchingVehiclesForClass(student.license_class);
+
+    if (matching.length > 0) {
+      const stillValid = matching.find((v) => String(v.id) === String(editVehicleId));
+      const chosen = stillValid || matching[0];
+      setEditVehicleId(chosen.id);
+      setEditCar(chosen.transmission === "Schalter" ? "Schalter" : "Automatik");
+    } else {
+      setEditVehicleId("");
+      if (!allowed.includes(editCar)) {
+        setEditCar(allowed[0]);
+      }
+    }
+  };
+
+  const handleSelectEditVehicleForAppointment = (vehicleId: string) => {
+    setEditVehicleId(vehicleId);
+    const v = vehicles.find((item) => String(item.id) === String(vehicleId));
+    if (v) {
+      setEditCar(v.transmission === "Schalter" ? "Schalter" : "Automatik");
     }
   };
 
@@ -280,7 +327,13 @@ export default function Home() {
       .select("*")
       .order("manufacturer", { ascending: true });
 
-    if (vehicleData) setVehicles(vehicleData);
+    if (vehicleData) {
+      setVehicles(vehicleData);
+      if (vehicleData.length > 0 && !selectedVehicleId) {
+        setSelectedVehicleId(vehicleData[0].id);
+        setCar(vehicleData[0].transmission === "Schalter" ? "Schalter" : "Automatik");
+      }
+    }
   };
 
   // Fahrzeug anlegen
@@ -325,6 +378,9 @@ export default function Home() {
     if (error) {
       alert("Fehler beim Löschen des Fahrzeugs: " + error.message);
     } else {
+      if (String(selectedVehicleId) === String(vehicleId)) {
+        setSelectedVehicleId("");
+      }
       fetchData();
     }
   };
@@ -452,7 +508,7 @@ export default function Home() {
     }
   };
 
-  // 6. Termin speichern (inkl. Fahrzeug-Prüfung zur Führerscheinklasse)
+  // 6. Termin speichern (inkl. konkretem Fahrzeug & Kennzeichen)
   const handleSave = async () => {
     if (!selectedStudent || !date) {
       setStatus("Bitte Schüler und Datum ausfüllen!");
@@ -461,11 +517,20 @@ export default function Home() {
 
     const student = students.find((s) => String(s.id) === String(selectedStudent));
     const allowedCars = getAllowedCarsForClass(student?.license_class);
-    const finalCar = allowedCars.includes(car) ? car : allowedCars[0];
+    const matchingVehicles = getMatchingVehiclesForClass(student?.license_class);
 
-    if (!allowedCars.includes(car)) {
-      setCar(finalCar);
+    let chosenVehicle = matchingVehicles.find((v) => String(v.id) === String(selectedVehicleId));
+    if (!chosenVehicle && matchingVehicles.length > 0) {
+      chosenVehicle = matchingVehicles[0];
     }
+
+    const finalCar: "Automatik" | "Schalter" = chosenVehicle
+      ? chosenVehicle.transmission === "Schalter"
+        ? "Schalter"
+        : "Automatik"
+      : allowedCars.includes(car)
+      ? car
+      : allowedCars[0];
 
     const startTime = `${startHour}:${startMinute}`;
     const endTime = `${endHour}:${endMinute}`;
@@ -479,6 +544,8 @@ export default function Home() {
         end_time: endTime,
         drive_type: driveType,
         car: finalCar,
+        vehicle_id: chosenVehicle ? chosenVehicle.id : null,
+        license_plate: chosenVehicle ? chosenVehicle.license_plate : null,
         pickup_location: pickupLocation
       }
     ]);
@@ -520,20 +587,49 @@ export default function Home() {
     setEditEndHour(eH);
     setEditEndMinute(eM);
     setEditDriveType(apt.drive_type || "Übungsfahrt");
+
     const student = students.find((s) => String(s.id) === String(apt.student_id)) || apt.students;
     const allowed = getAllowedCarsForClass(student?.license_class);
-    const initialCar: "Automatik" | "Schalter" = apt.car === "Schalter" ? "Schalter" : "Automatik";
-    setEditCar(allowed.includes(initialCar) ? initialCar : allowed[0]);
+    const matching = getMatchingVehiclesForClass(student?.license_class);
+
+    const existingVehicle =
+      matching.find((v) => String(v.id) === String(apt.vehicle_id)) ||
+      matching.find((v) => v.license_plate === apt.license_plate) ||
+      matching.find((v) => v.transmission === apt.car) ||
+      matching[0];
+
+    if (existingVehicle) {
+      setEditVehicleId(existingVehicle.id);
+      setEditCar(existingVehicle.transmission === "Schalter" ? "Schalter" : "Automatik");
+    } else {
+      setEditVehicleId("");
+      const initialCar: "Automatik" | "Schalter" = apt.car === "Schalter" ? "Schalter" : "Automatik";
+      setEditCar(allowed.includes(initialCar) ? initialCar : allowed[0]);
+    }
+
     setEditPickupLocation(apt.pickup_location || "Fahrschule");
   };
 
-  // 9. Termin aktualisieren (inkl. Fahrzeug-Prüfung zur Führerscheinklasse)
+  // 9. Termin aktualisieren
   const handleUpdate = async () => {
     if (!editingApt) return;
 
     const student = students.find((s) => String(s.id) === String(editStudentId));
     const allowedCars = getAllowedCarsForClass(student?.license_class);
-    const finalCar = allowedCars.includes(editCar) ? editCar : allowedCars[0];
+    const matchingVehicles = getMatchingVehiclesForClass(student?.license_class);
+
+    let chosenVehicle = matchingVehicles.find((v) => String(v.id) === String(editVehicleId));
+    if (!chosenVehicle && matchingVehicles.length > 0) {
+      chosenVehicle = matchingVehicles[0];
+    }
+
+    const finalCar: "Automatik" | "Schalter" = chosenVehicle
+      ? chosenVehicle.transmission === "Schalter"
+        ? "Schalter"
+        : "Automatik"
+      : allowedCars.includes(editCar)
+      ? editCar
+      : allowedCars[0];
 
     const startTime = `${editStartHour}:${editStartMinute}`;
     const endTime = `${editEndHour}:${editEndMinute}`;
@@ -547,6 +643,8 @@ export default function Home() {
         end_time: endTime,
         drive_type: editDriveType,
         car: finalCar,
+        vehicle_id: chosenVehicle ? chosenVehicle.id : null,
+        license_plate: chosenVehicle ? chosenVehicle.license_plate : null,
         pickup_location: editPickupLocation,
       })
       .eq("id", editingApt.id);
@@ -778,9 +876,11 @@ export default function Home() {
 
   const selectedStudentObj = students.find((s) => String(s.id) === String(selectedStudent));
   const allowedCarsForCreate = getAllowedCarsForClass(selectedStudentObj?.license_class);
+  const matchingVehiclesForCreate = getMatchingVehiclesForClass(selectedStudentObj?.license_class);
 
   const editStudentObj = students.find((s) => String(s.id) === String(editStudentId));
   const allowedCarsForEdit = getAllowedCarsForClass(editStudentObj?.license_class);
+  const matchingVehiclesForEdit = getMatchingVehiclesForClass(editStudentObj?.license_class);
 
   // Ladebildschirm während Session-Check
   if (authLoading) {
@@ -891,7 +991,7 @@ export default function Home() {
 
           <div>
             <div className="flex justify-between items-center mb-2">
-              <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wide">Fahrzeug</label>
+              <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wide">Fahrzeug (Kennzeichen)</label>
               {selectedStudentObj && (
                 <span className="text-[10px] font-bold text-zinc-500">
                   {selectedStudentObj.license_class || "Klasse B"}:{" "}
@@ -903,16 +1003,34 @@ export default function Home() {
             </div>
             <div className="relative">
               <KeyRound className="absolute left-3 top-3 text-zinc-400" size={18} />
-              <select 
-                className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-10 text-zinc-800 appearance-none focus:outline-none focus:border-yellow-600 disabled:opacity-70"
-                value={allowedCarsForCreate.includes(car) ? car : allowedCarsForCreate[0]}
-                disabled={Boolean(selectedStudentObj && allowedCarsForCreate.length === 1)}
-                onChange={(e) => setCar(e.target.value as "Automatik" | "Schalter")}
-              >
-                {allowedCarsForCreate.map((c) => (
-                  <option key={c} value={c}>{c}</option>
-                ))}
-              </select>
+              {matchingVehiclesForCreate.length > 0 ? (
+                <select 
+                  className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-10 text-zinc-800 appearance-none focus:outline-none focus:border-yellow-600 font-medium"
+                  value={
+                    matchingVehiclesForCreate.some((v) => String(v.id) === String(selectedVehicleId))
+                      ? selectedVehicleId
+                      : matchingVehiclesForCreate[0].id
+                  }
+                  onChange={(e) => handleSelectVehicleForAppointment(e.target.value)}
+                >
+                  {matchingVehiclesForCreate.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.manufacturer} {v.model_type} – {v.license_plate} ({v.transmission})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <select 
+                  className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-10 text-zinc-800 appearance-none focus:outline-none focus:border-yellow-600 disabled:opacity-70"
+                  value={allowedCarsForCreate.includes(car) ? car : allowedCarsForCreate[0]}
+                  disabled={Boolean(selectedStudentObj && allowedCarsForCreate.length === 1)}
+                  onChange={(e) => setCar(e.target.value as "Automatik" | "Schalter")}
+                >
+                  {allowedCarsForCreate.map((c) => (
+                    <option key={c} value={c}>{c} (kein Fahrzeug angelegt)</option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
 
@@ -1487,6 +1605,8 @@ export default function Home() {
                       const heightPx = slotSpan * 34 - 2;
 
                       const design = getCardDesign(apt.car, apt.drive_type);
+                      const linkedVehicle = vehicles.find((v) => String(v.id) === String(apt.vehicle_id));
+                      const plateLabel = apt.license_plate || linkedVehicle?.license_plate;
 
                       return (
                         <div 
@@ -1537,7 +1657,9 @@ export default function Home() {
                           
                           <div className="flex flex-wrap gap-1 mt-1">
                             <span className="text-[9px] px-1.5 py-0.5 rounded bg-black/40 text-white font-bold">{apt.drive_type}</span>
-                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-black/40 text-white font-bold">🚗 {apt.car}</span>
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-black/40 text-white font-bold">
+                              🚗 {apt.car}{plateLabel ? ` (${plateLabel})` : ""}
+                            </span>
                           </div>
                         </div>
                       );
@@ -2071,7 +2193,7 @@ export default function Home() {
 
               <div>
                 <div className="flex justify-between items-center mb-1">
-                  <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wide">Fahrzeug</label>
+                  <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wide">Fahrzeug (Kennzeichen)</label>
                   {editStudentObj && (
                     <span className="text-[10px] font-bold text-zinc-500">
                       {allowedCarsForEdit.length === 2
@@ -2080,16 +2202,34 @@ export default function Home() {
                     </span>
                   )}
                 </div>
-                <select 
-                  className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm focus:outline-none focus:border-yellow-600 disabled:opacity-70"
-                  value={allowedCarsForEdit.includes(editCar) ? editCar : allowedCarsForEdit[0]}
-                  disabled={Boolean(editStudentObj && allowedCarsForEdit.length === 1)}
-                  onChange={(e) => setEditCar(e.target.value as "Automatik" | "Schalter")}
-                >
-                  {allowedCarsForEdit.map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
+                {matchingVehiclesForEdit.length > 0 ? (
+                  <select 
+                    className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm focus:outline-none focus:border-yellow-600 font-medium"
+                    value={
+                      matchingVehiclesForEdit.some((v) => String(v.id) === String(editVehicleId))
+                        ? editVehicleId
+                        : matchingVehiclesForEdit[0].id
+                    }
+                    onChange={(e) => handleSelectEditVehicleForAppointment(e.target.value)}
+                  >
+                    {matchingVehiclesForEdit.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.manufacturer} {v.model_type} – {v.license_plate} ({v.transmission})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <select 
+                    className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm focus:outline-none focus:border-yellow-600 disabled:opacity-70"
+                    value={allowedCarsForEdit.includes(editCar) ? editCar : allowedCarsForEdit[0]}
+                    disabled={Boolean(editStudentObj && allowedCarsForEdit.length === 1)}
+                    onChange={(e) => setEditCar(e.target.value as "Automatik" | "Schalter")}
+                  >
+                    {allowedCarsForEdit.map((c) => (
+                      <option key={c} value={c}>{c} (kein Fahrzeug angelegt)</option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               <div>
