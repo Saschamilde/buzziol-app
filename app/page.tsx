@@ -73,7 +73,7 @@ export default function Home() {
   const [ownStudentProfile, setOwnStudentProfile] = useState<any>(null);
   const [studentCalendarSlots, setStudentCalendarSlots] = useState<any[]>([]);
 
-  // Selbst-Bearbeitung der persönlichen Daten im Schüler-Bereich
+  // Selbst-Bearbeitung der persönlichen Daten & Meilensteine im Schüler-Bereich
   const [isEditingOwnProfile, setIsEditingOwnProfile] = useState(false);
   const [ownStreetName, setOwnStreetName] = useState("");
   const [ownHouseNumber, setOwnHouseNumber] = useState("");
@@ -83,6 +83,9 @@ export default function Home() {
   const [ownPhone, setOwnPhone] = useState("");
   const [ownEmail, setOwnEmail] = useState("");
   const [ownHasGlasses, setOwnHasGlasses] = useState(false);
+  const [ownCitizenOfficeDate, setOwnCitizenOfficeDate] = useState("");
+  const [ownTheoryCompletionDate, setOwnTheoryCompletionDate] = useState("");
+  const [ownTheoryPassedDate, setOwnTheoryPassedDate] = useState("");
   const [ownProfileSaving, setOwnProfileSaving] = useState(false);
   const [ownProfileStatus, setOwnProfileStatus] = useState("");
 
@@ -241,11 +244,14 @@ export default function Home() {
     setOwnPhone(ownStudentProfile.phone || "");
     setOwnEmail(ownStudentProfile.email || session?.user?.email || "");
     setOwnHasGlasses(Boolean(ownStudentProfile.has_glasses));
+    setOwnCitizenOfficeDate(ownStudentProfile.citizen_office_date || "");
+    setOwnTheoryCompletionDate(ownStudentProfile.theory_completion_date || "");
+    setOwnTheoryPassedDate(ownStudentProfile.theory_passed_date || "");
     setOwnProfileStatus("");
     setIsEditingOwnProfile(true);
   };
 
-  // Eigene Schüler-Kontaktdaten speichern
+  // Eigene Schüler-Kontaktdaten & Meilenstein-Daten speichern
   const handleSaveOwnProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ownStudentProfile || !session?.user?.id) return;
@@ -254,6 +260,8 @@ export default function Home() {
     setOwnProfileStatus("");
 
     const combinedStreet = [ownStreetName.trim(), ownHouseNumber.trim()].filter(Boolean).join(" ");
+    const theoryExpiryCalculated = calculateTheoryExpiry(ownTheoryCompletionDate);
+    const practicalExpiryCalculated = calculatePracticalExpiry(ownTheoryPassedDate);
 
     const { error } = await supabase
       .from("students")
@@ -265,6 +273,11 @@ export default function Home() {
         phone: ownPhone.trim() || null,
         email: ownEmail.trim() || null,
         has_glasses: ownHasGlasses,
+        citizen_office_date: ownCitizenOfficeDate || null,
+        theory_completion_date: ownTheoryCompletionDate || null,
+        theory_exam_expiry: theoryExpiryCalculated || null,
+        theory_passed_date: ownTheoryPassedDate || null,
+        practical_exam_expiry: practicalExpiryCalculated || null,
       })
       .eq("id", ownStudentProfile.id);
 
@@ -275,7 +288,7 @@ export default function Home() {
     } else {
       await fetchStudentData(session.user.id);
       setIsEditingOwnProfile(false);
-      setOwnProfileStatus("Persönliche Daten aktualisiert! ✅");
+      setOwnProfileStatus("Deine Daten wurden gespeichert! ✅");
       setTimeout(() => setOwnProfileStatus(""), 3500);
     }
   };
@@ -1600,11 +1613,11 @@ export default function Home() {
                 </span>
               </div>
 
-              {/* Persönliche Kontaktdaten (vom Schüler selbst bearbeitbar) */}
+              {/* Persönliche Kontaktdaten & Ausbildungs-Meilensteine (vom Schüler selbst bearbeitbar) */}
               <div className="bg-[#f7f5f0] p-4 rounded-xl border border-zinc-200 space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="text-[11px] font-black text-zinc-700 uppercase tracking-wide">
-                    Deine persönlichen Daten
+                    Deine persönlichen Daten & Meilensteine
                   </span>
                   {!isEditingOwnProfile && (
                     <button
@@ -1612,7 +1625,7 @@ export default function Home() {
                       onClick={startEditingOwnProfile}
                       className="bg-yellow-500 hover:bg-yellow-400 text-zinc-950 text-xs font-bold px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 shadow-sm transition-colors"
                     >
-                      <Pencil size={12} /> Persönliche Daten bearbeiten
+                      <Pencil size={12} /> Daten & Meilensteine eintragen
                     </button>
                   )}
                 </div>
@@ -1759,6 +1772,48 @@ export default function Home() {
                       </span>
                     </label>
 
+                    {/* Wichtige Ausbildungs-Daten zum Selbsteintragen */}
+                    <div className="bg-white p-3 rounded-lg border border-zinc-300 space-y-2">
+                      <span className="block text-[10px] font-black text-zinc-700 uppercase tracking-wide">
+                        Wichtige Daten (bitte eintragen, sobald erledigt)
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-bold text-zinc-600 uppercase mb-1">
+                            Anmeldung Bürgeramt
+                          </label>
+                          <input
+                            type="date"
+                            className="w-full bg-[#f4f2ec] border border-zinc-300 rounded py-1.5 px-2 text-zinc-800 text-xs"
+                            value={ownCitizenOfficeDate}
+                            onChange={(e) => setOwnCitizenOfficeDate(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-zinc-600 uppercase mb-1">
+                            Theorie-Abschluss
+                          </label>
+                          <input
+                            type="date"
+                            className="w-full bg-[#f4f2ec] border border-zinc-300 rounded py-1.5 px-2 text-zinc-800 text-xs"
+                            value={ownTheoryCompletionDate}
+                            onChange={(e) => setOwnTheoryCompletionDate(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-zinc-600 uppercase mb-1">
+                            Theorie bestanden
+                          </label>
+                          <input
+                            type="date"
+                            className="w-full bg-[#f4f2ec] border border-zinc-300 rounded py-1.5 px-2 text-zinc-800 text-xs"
+                            value={ownTheoryPassedDate}
+                            onChange={(e) => setOwnTheoryPassedDate(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
                     <div className="flex gap-2 pt-1">
                       <button
                         type="button"
@@ -1834,14 +1889,32 @@ export default function Home() {
               </div>
 
               {/* Eigene Fristen & Meilensteine */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs bg-[#f7f5f0] p-3 rounded-lg border border-zinc-200">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs bg-[#f7f5f0] p-3 rounded-lg border border-zinc-200">
+                <div>
+                  <span className="block text-[10px] font-bold text-zinc-500 uppercase">Bürgeramt</span>
+                  <span className="font-bold text-zinc-900">{formatDateGerman(ownStudentProfile.citizen_office_date)}</span>
+                </div>
                 <div>
                   <span className="block text-[10px] font-bold text-zinc-500 uppercase">Theorie-Abschluss</span>
-                  <span className="font-bold text-zinc-900">{formatDateGerman(ownStudentProfile.theory_completion_date)}</span>
+                  <span className="font-bold text-zinc-900">
+                    {formatDateGerman(ownStudentProfile.theory_completion_date)}
+                    {ownStudentProfile.theory_completion_date && (
+                      <span className="block text-[10px] font-normal text-purple-700">
+                        Ablauf: {formatDateGerman(calculateTheoryExpiry(ownStudentProfile.theory_completion_date))}
+                      </span>
+                    )}
+                  </span>
                 </div>
                 <div>
                   <span className="block text-[10px] font-bold text-zinc-500 uppercase">Theorie bestanden</span>
-                  <span className="font-bold text-zinc-900">{formatDateGerman(ownStudentProfile.theory_passed_date)}</span>
+                  <span className="font-bold text-zinc-900">
+                    {formatDateGerman(ownStudentProfile.theory_passed_date)}
+                    {ownStudentProfile.theory_passed_date && (
+                      <span className="block text-[10px] font-normal text-orange-700">
+                        Ablauf: {formatDateGerman(calculatePracticalExpiry(ownStudentProfile.theory_passed_date))}
+                      </span>
+                    )}
+                  </span>
                 </div>
                 <div>
                   <span className="block text-[10px] font-bold text-red-600 uppercase">Zulassung Frist</span>
