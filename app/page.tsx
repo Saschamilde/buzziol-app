@@ -471,9 +471,29 @@ export default function Home() {
     return stats;
   };
 
+  // Durchschnittliche Fahrminuten (ohne Prüfungen) über alle angelegten Schüler
+  const getAverageStudentMinutes = () => {
+    if (students.length === 0) return 0;
+    const totalAllStudentsMin = students.reduce(
+      (sum, student) => sum + getStudentDrivingStats(student.id).totalMin,
+      0
+    );
+    return totalAllStudentsMin / students.length;
+  };
+
   const formatLessonUnits = (mins: number) => {
     const units = (mins / 45).toFixed(1).replace(".0", "").replace(".", ",");
-    return `${units} Std. (${mins} Min.)`;
+    return `${units} Std. (${Math.round(mins)} Min.)`;
+  };
+
+  const formatDiffUnits = (diffMins: number) => {
+    const roundedMins = Math.round(diffMins);
+    if (Math.abs(roundedMins) < 5) {
+      return "Genau im Schnitt";
+    }
+    const sign = roundedMins > 0 ? "+" : "-";
+    const units = (Math.abs(diffMins) / 45).toFixed(1).replace(".0", "").replace(".", ",");
+    return `${sign}${units} Std. (${sign}${Math.abs(roundedMins)} Min.)`;
   };
 
   const getCardDesign = (carName: string, driveType: string) => {
@@ -1071,6 +1091,8 @@ export default function Home() {
       {/* SCHÜLER PROFIL MODAL (ANSICHT) */}
       {viewingStudent && (() => {
         const stats = getStudentDrivingStats(viewingStudent.id);
+        const avgMin = getAverageStudentMinutes();
+        const diffMin = stats.totalMin - avgMin;
         return (
           <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
             <div className="bg-white max-w-lg w-full p-6 rounded-xl shadow-2xl border border-zinc-300 relative max-h-[90vh] overflow-y-auto">
@@ -1121,14 +1143,35 @@ export default function Home() {
                   <p className="font-semibold text-zinc-800 flex items-center gap-1"><Building2 size={13}/> {viewingStudent.school_or_workplace || "Nicht angegeben"}</p>
                 </div>
 
-                {/* Fahrstunden-Übersicht (45-Minuten-Einheiten) */}
+                {/* Fahrstunden-Übersicht (45-Minuten-Einheiten) + Durchschnitt */}
                 <div className="border-t border-zinc-200 pt-3">
-                  <div className="flex justify-between items-center mb-2">
+                  <div className="flex justify-between items-center mb-2 gap-2 flex-wrap">
                     <span className="block text-[10px] font-bold text-zinc-600 uppercase">Fahrstunden-Übersicht (à 45 Min.)</span>
                     <span className="text-[11px] font-black text-zinc-900 bg-yellow-500/30 px-2 py-0.5 rounded">
                       Gesamt: {formatLessonUnits(stats.totalMin)}
                     </span>
                   </div>
+
+                  <div className="bg-white p-2.5 rounded border border-zinc-200 mb-2 flex items-center justify-between gap-2 text-xs">
+                    <div>
+                      <span className="block text-[10px] font-bold text-zinc-500 uppercase">
+                        Schüler-Schnitt ({students.length} Schüler)
+                      </span>
+                      <span className="font-bold text-zinc-800">{formatLessonUnits(avgMin)}</span>
+                    </div>
+                    <span
+                      className={`text-[11px] font-black px-2 py-1 rounded ${
+                        Math.round(diffMin) > 4
+                          ? "bg-green-100 text-green-800"
+                          : Math.round(diffMin) < -4
+                          ? "bg-amber-100 text-amber-800"
+                          : "bg-zinc-100 text-zinc-700"
+                      }`}
+                    >
+                      {formatDiffUnits(diffMin)}
+                    </span>
+                  </div>
+
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div className="bg-white p-2 rounded border border-zinc-200 flex justify-between items-center">
                       <span className="font-bold text-orange-600">Übung</span>
