@@ -144,7 +144,9 @@ export default function Home() {
     return vehicles.filter((v) => allowedTransmissions.includes(v.transmission));
   };
 
-  // Fahrtart ändern (bei Abschlussfahrt B197 automatisch auf 15 Min. & Schalter setzen)
+  // Fahrtart ändern:
+  // - Abschlussfahrt B197 -> automatisch 15 Min. Slot & Schalter
+  // - Praktische Prüfung -> automatisch 60 Min. Planungs-Slot (zählt in Statistik als 55 Min.)
   const handleDriveTypeChange = (newType: string) => {
     setDriveType(newType);
     if (newType === "Abschlussfahrt B197") {
@@ -156,6 +158,10 @@ export default function Home() {
         setSelectedVehicleId(schalterVehicle.id);
       }
       setCar("Schalter");
+    } else if (newType === "Prüfung") {
+      const end = addMinutesToTime(startHour, startMinute, 60);
+      setEndHour(end.hour);
+      setEndMinute(end.minute);
     }
   };
 
@@ -170,14 +176,22 @@ export default function Home() {
         setEditVehicleId(schalterVehicle.id);
       }
       setEditCar("Schalter");
+    } else if (newType === "Prüfung") {
+      const end = addMinutesToTime(editStartHour, editStartMinute, 60);
+      setEditEndHour(end.hour);
+      setEditEndMinute(end.minute);
     }
   };
 
-  // Startzeit-Änderung (hält bei Abschlussfahrt B197 die 15-Minuten-Länge bei)
+  // Startzeit-Änderung (hält bei Abschlussfahrt B197 15 Min. und bei Prüfung 60 Min. Slot bei)
   const handleStartHourChange = (h: string) => {
     setStartHour(h);
     if (driveType === "Abschlussfahrt B197") {
       const end = addMinutesToTime(h, startMinute, 15);
+      setEndHour(end.hour);
+      setEndMinute(end.minute);
+    } else if (driveType === "Prüfung") {
+      const end = addMinutesToTime(h, startMinute, 60);
       setEndHour(end.hour);
       setEndMinute(end.minute);
     }
@@ -189,6 +203,10 @@ export default function Home() {
       const end = addMinutesToTime(startHour, m, 15);
       setEndHour(end.hour);
       setEndMinute(end.minute);
+    } else if (driveType === "Prüfung") {
+      const end = addMinutesToTime(startHour, m, 60);
+      setEndHour(end.hour);
+      setEndMinute(end.minute);
     }
   };
 
@@ -198,6 +216,10 @@ export default function Home() {
       const end = addMinutesToTime(h, editStartMinute, 15);
       setEditEndHour(end.hour);
       setEditEndMinute(end.minute);
+    } else if (editDriveType === "Prüfung") {
+      const end = addMinutesToTime(h, editStartMinute, 60);
+      setEditEndHour(end.hour);
+      setEditEndMinute(end.minute);
     }
   };
 
@@ -205,6 +227,10 @@ export default function Home() {
     setEditStartMinute(m);
     if (editDriveType === "Abschlussfahrt B197") {
       const end = addMinutesToTime(editStartHour, m, 15);
+      setEditEndHour(end.hour);
+      setEditEndMinute(end.minute);
+    } else if (editDriveType === "Prüfung") {
+      const end = addMinutesToTime(editStartHour, m, 60);
       setEditEndHour(end.hour);
       setEditEndMinute(end.minute);
     }
@@ -775,6 +801,13 @@ export default function Home() {
     return parseInt(parts[0]) * 60 + parseInt(parts[1]);
   };
 
+  // Statistik-Minuten für einen Termin:
+  // Praktische Prüfung belegt im Kalender zwar ein 60-Min-Fenster, zählt in Statistiken aber als 55 Min.
+  const getAppointmentStatMinutes = (apt: any) => {
+    if (apt.drive_type === "Prüfung") return 55;
+    return Math.max(0, timeToMinutes(apt.end_time) - timeToMinutes(apt.start_time));
+  };
+
   // Fahrstunden-Statistik für einen Schüler berechnen (inkl. separater B197-Schaltwagen-Stunden & Abschlussfahrt)
   const getStudentDrivingStats = (studentId: string) => {
     const studentApts = appointments.filter((apt) => apt.student_id === studentId);
@@ -784,6 +817,7 @@ export default function Home() {
       autobahnMin: 0,
       nachtMin: 0,
       pruefungCount: 0,
+      pruefungMin: 0,
       totalMin: 0,
       schalterTrainingMin: 0,
       b197AbschlussfahrtMin: 0,
@@ -793,11 +827,12 @@ export default function Home() {
     };
 
     studentApts.forEach((apt) => {
-      const dur = Math.max(0, timeToMinutes(apt.end_time) - timeToMinutes(apt.start_time));
+      const dur = getAppointmentStatMinutes(apt);
       const isSchalter = apt.car === "Schalter";
 
       if (apt.drive_type === "Prüfung") {
         stats.pruefungCount += 1;
+        stats.pruefungMin += 55;
         if (apt.date && (!stats.firstExamDate || apt.date < stats.firstExamDate)) {
           stats.firstExamDate = apt.date;
         }
@@ -944,6 +979,7 @@ export default function Home() {
     return `${sign}${units} Std. (${sign}${Math.abs(roundedMins)} Min.)`;
   };
 
+  // Kartendesign im Kalender: NUR "Prüfung" (praktische Prüfung) pulsiert
   const getCardDesign = (carName: string, driveType: string) => {
     let borderStyle = "border-[10px] border-[#3f3f46] shadow-2xl"; 
     if (carName === "Schalter") {
@@ -1142,10 +1178,20 @@ export default function Home() {
                 <option value="Überlandfahrt">Überlandfahrt (Sonderfahrt)</option>
                 <option value="Autobahnfahrt">Autobahnfahrt (Sonderfahrt)</option>
                 <option value="Nachtfahrt">Nachtfahrt (Sonderfahrt)</option>
-                <option value="Abschlussfahrt B197">Abschlussfahrt B197 (15 Min.)</option>
-                <option value="Prüfung">Praktische Prüfung</option>
+                <option value="Abschlussfahrt B197">B197 Schalt-Testfahrt / Abschlussfahrt (15 Min. – keine TÜV-Prüfung)</option>
+                <option value="Prüfung">Praktische Prüfung (TÜV / DEKRA – 55 Min. / 60 Min. Slot)</option>
               </select>
             </div>
+            {driveType === "Abschlussfahrt B197" && (
+              <p className="text-[11px] text-purple-800 font-semibold mt-1">
+                Interne B197-Testfahrt auf Schaltwagen (15 Min., keine amtliche Prüfung).
+              </p>
+            )}
+            {driveType === "Prüfung" && (
+              <p className="text-[11px] text-red-700 font-semibold mt-1">
+                Amtliche Fahrprüfung: Belegt 60 Min. im Kalender, zählt in Statistiken als 55 Min.
+              </p>
+            )}
           </div>
 
           <div>
@@ -1638,11 +1684,11 @@ export default function Home() {
               
               const hasAnyExpiry = expiringLicenses.length > 0 || expiringPractical.length > 0 || expiringTheories.length > 0;
 
-              const totalDayMinutes = dayAppointments.reduce((sum, apt) => {
-                const sMin = timeToMinutes(apt.start_time);
-                const eMin = timeToMinutes(apt.end_time);
-                return sum + Math.max(0, eMin - sMin);
-              }, 0);
+              // Tagesarbeitszeit: Praktische Prüfung zählt als 55 Min. (auch wenn sie ein 60-Min.-Fenster im Raster belegt)
+              const totalDayMinutes = dayAppointments.reduce(
+                (sum, apt) => sum + getAppointmentStatMinutes(apt),
+                0
+              );
 
               return (
                 <div key={dIdx} className="flex flex-col">
@@ -1703,6 +1749,12 @@ export default function Home() {
                       const design = getCardDesign(apt.car, apt.drive_type);
                       const linkedVehicle = vehicles.find((v) => String(v.id) === String(apt.vehicle_id));
                       const plateLabel = apt.license_plate || linkedVehicle?.license_plate;
+                      const driveBadgeLabel =
+                        apt.drive_type === "Prüfung"
+                          ? "Prakt. Prüfung (55 Min.)"
+                          : apt.drive_type === "Abschlussfahrt B197"
+                          ? "B197 Testfahrt (15 Min.)"
+                          : apt.drive_type;
 
                       return (
                         <div 
@@ -1752,7 +1804,7 @@ export default function Home() {
                           </div>
                           
                           <div className="flex flex-wrap gap-1 mt-1">
-                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-black/40 text-white font-bold">{apt.drive_type}</span>
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-black/40 text-white font-bold">{driveBadgeLabel}</span>
                             <span className="text-[9px] px-1.5 py-0.5 rounded bg-black/40 text-white font-bold">
                               🚗 {apt.car}{plateLabel ? ` (${plateLabel})` : ""}
                             </span>
@@ -1878,7 +1930,7 @@ export default function Home() {
                           </span>
                         </div>
                         <div className="bg-white p-2 rounded border border-purple-200 flex flex-col">
-                          <span className="text-[10px] font-bold text-zinc-500 uppercase">Abschlussfahrt (15m)</span>
+                          <span className="text-[10px] font-bold text-zinc-500 uppercase">Test-/Abschlussfahrt (15m)</span>
                           <span className={`font-black mt-0.5 ${stats.b197AbschlussfahrtDone ? "text-green-700" : "text-amber-700"}`}>
                             {stats.b197AbschlussfahrtDone
                               ? `Absolviert (${stats.b197AbschlussfahrtMin} Min.) ✅`
@@ -1940,7 +1992,7 @@ export default function Home() {
                   </div>
                   {stats.pruefungCount > 0 && (
                     <p className="text-[11px] font-bold text-red-600 mt-1.5">
-                      Eingetragene Prüfungen: {stats.pruefungCount}
+                      Praktische Prüfungen (TÜV/DEKRA): {stats.pruefungCount} ({stats.pruefungMin} Min. à 55 Min.)
                     </p>
                   )}
                 </div>
@@ -2376,8 +2428,8 @@ export default function Home() {
                   <option value="Überlandfahrt">Überlandfahrt (Sonderfahrt)</option>
                   <option value="Autobahnfahrt">Autobahnfahrt (Sonderfahrt)</option>
                   <option value="Nachtfahrt">Nachtfahrt (Sonderfahrt)</option>
-                  <option value="Abschlussfahrt B197">Abschlussfahrt B197 (15 Min.)</option>
-                  <option value="Prüfung">Praktische Prüfung</option>
+                  <option value="Abschlussfahrt B197">B197 Schalt-Testfahrt / Abschlussfahrt (15 Min. – keine TÜV-Prüfung)</option>
+                  <option value="Prüfung">Praktische Prüfung (TÜV / DEKRA – 55 Min. / 60 Min. Slot)</option>
                 </select>
               </div>
 
