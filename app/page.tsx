@@ -13,10 +13,11 @@ export default function Home() {
   const [students, setStudents] = useState<any[]>([]);
   const [appointments, setAppointments] = useState<any[]>([]);
   
-  // Zustände für neuen Schüler anlegen (jetzt getrennt)
+  // Zustände für neuen Schüler anlegen (aufgeteilt in Vor-/Nachname und Straße/Hausnummer)
   const [newFirstName, setNewFirstName] = useState("");
   const [newLastName, setNewLastName] = useState("");
-  const [newStreet, setNewStreet] = useState("");
+  const [newStreetName, setNewStreetName] = useState("");
+  const [newHouseNumber, setNewHouseNumber] = useState("");
   const [newPostalCode, setNewPostalCode] = useState("");
   const [newCity, setNewCity] = useState("");
   const [newSchoolWork, setNewSchoolWork] = useState("");
@@ -54,11 +55,13 @@ export default function Home() {
   const [editCar, setEditCar] = useState("Automatik");
   const [editPickupLocation, setEditPickupLocation] = useState("Fahrschule");
 
-  // Zustand für das Schüler-Profil-Modal & Bearbeiten
+  // Zustand für das Schüler-Profil-Modal
   const [viewingStudent, setViewingStudent] = useState<any>(null);
   const [editStudentProfile, setEditStudentProfile] = useState<any>(null);
   const [editFirstName, setEditFirstName] = useState("");
   const [editLastName, setEditLastName] = useState("");
+  const [editStreetName, setEditStreetName] = useState("");
+  const [editHouseNumber, setEditHouseNumber] = useState("");
 
   // Zustand für die angezeigte Woche
   const [weekOffset, setWeekOffset] = useState(0);
@@ -116,9 +119,28 @@ export default function Home() {
     return `${y}-${m}-${d}`;
   };
 
-  // 2. Daten laden (sortiert nach Nachname)
+  // Hilfsfunktion: Zerlegt "Vorname Nachname" sauber für das Bearbeiten-Modal
+  const splitFullName = (fullName: string) => {
+    if (!fullName) return { first: "", last: "" };
+    const parts = fullName.trim().split(/\s+/);
+    if (parts.length === 1) return { first: parts[0], last: "" };
+    const last = parts.pop() || "";
+    return { first: parts.join(" "), last };
+  };
+
+  // Hilfsfunktion: Zerlegt "Straße Hausnummer" sauber für das Bearbeiten-Modal
+  const splitStreetAndNumber = (streetStr: string) => {
+    if (!streetStr) return { street: "", number: "" };
+    const match = streetStr.trim().match(/^(.*?)\s+(\d+.*)$/);
+    if (match) {
+      return { street: match[1], number: match[2] };
+    }
+    return { street: streetStr.trim(), number: "" };
+  };
+
+  // 2. Daten laden
   const fetchData = async () => {
-    const { data: studentData } = await supabase.from("students").select("*").order("last_name", { ascending: true });
+    const { data: studentData } = await supabase.from("students").select("*").order("name", { ascending: true });
     if (studentData) setStudents(studentData);
 
     const { data: aptData } = await supabase
@@ -130,21 +152,22 @@ export default function Home() {
     if (aptData) setAppointments(aptData);
   };
 
-  // 3. Schüler anlegen mit getrenntem Vor- und Nachnamen
+  // 3. Schüler anlegen mit Profil-Daten
   const handleAddStudent = async () => {
     if (!newFirstName.trim() || !newLastName.trim()) {
-      setStudentStatus("Bitte Vor- und Nachnamen eingeben!");
+      setStudentStatus("Bitte Vorname und Nachname eingeben!");
       return;
     }
     setStudentStatus("Wird gespeichert...");
     
+    const combinedName = `${newFirstName.trim()} ${newLastName.trim()}`;
+    const combinedStreet = [newStreetName.trim(), newHouseNumber.trim()].filter(Boolean).join(" ");
     const theoryExpiryCalculated = calculateTheoryExpiry(newTheoryCompletion);
     const practicalExpiryCalculated = calculatePracticalExpiry(newTheoryPassedDate);
 
     const { error } = await supabase.from("students").insert([{ 
-      first_name: newFirstName.trim(),
-      last_name: newLastName.trim(),
-      street: newStreet.trim() || null,
+      name: combinedName,
+      street: combinedStreet || null,
       postal_code: newPostalCode.trim() || null,
       city: newCity.trim() || null,
       school_or_workplace: newSchoolWork.trim() || null,
@@ -166,7 +189,8 @@ export default function Home() {
       setStudentStatus("Schüler hinzugefügt! ✅");
       setNewFirstName("");
       setNewLastName("");
-      setNewStreet("");
+      setNewStreetName("");
+      setNewHouseNumber("");
       setNewPostalCode("");
       setNewCity("");
       setNewSchoolWork("");
@@ -186,16 +210,21 @@ export default function Home() {
   // 4. Schüler Profil aktualisieren
   const handleUpdateStudentProfile = async () => {
     if (!editStudentProfile) return;
+    if (!editFirstName.trim() || !editLastName.trim()) {
+      alert("Bitte Vorname und Nachname ausfüllen!");
+      return;
+    }
 
+    const combinedName = `${editFirstName.trim()} ${editLastName.trim()}`;
+    const combinedStreet = [editStreetName.trim(), editHouseNumber.trim()].filter(Boolean).join(" ");
     const theoryExpiryCalculated = calculateTheoryExpiry(editStudentProfile.theory_completion_date);
     const practicalExpiryCalculated = calculatePracticalExpiry(editStudentProfile.theory_passed_date);
 
     const { error } = await supabase
       .from("students")
       .update({
-        first_name: editFirstName,
-        last_name: editLastName,
-        street: editStudentProfile.street,
+        name: combinedName,
+        street: combinedStreet || null,
         postal_code: editStudentProfile.postal_code,
         city: editStudentProfile.city,
         school_or_workplace: editStudentProfile.school_or_workplace,
@@ -422,9 +451,7 @@ export default function Home() {
               >
                 <option value="">-- Bitte wählen --</option>
                 {students.map((student) => (
-                  <option key={student.id} value={student.id}>
-                    {student.last_name}, {student.first_name}
-                  </option>
+                  <option key={student.id} value={student.id}>{student.name}</option>
                 ))}
               </select>
             </div>
@@ -535,7 +562,7 @@ export default function Home() {
         </div>
       </div>
 
-      {/* ERWEITERTE SCHÜLER-VERWALTUNG & PROFIL (Getrennte Felder für Vor- und Nachname) */}
+      {/* ERWEITERTE SCHÜLER-VERWALTUNG & PROFIL */}
       <div className="max-w-md mx-auto bg-white p-6 rounded-xl shadow-xl border border-zinc-200 mb-8">
         <h2 className="text-sm font-bold mb-4 text-zinc-800 flex items-center gap-2">
           <UserPlus className="text-zinc-500" size={18} />
@@ -543,6 +570,7 @@ export default function Home() {
         </h2>
 
         <div className="space-y-3 mb-4">
+          {/* Vorname und Nachname getrennt */}
           <div className="grid grid-cols-2 gap-2">
             <input 
               type="text" placeholder="Vorname *"
@@ -572,11 +600,20 @@ export default function Home() {
             </label>
           </div>
 
-          <input 
-            type="text" placeholder="Straße + Hausnummer"
-            className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs focus:outline-none focus:border-yellow-600"
-            value={newStreet} onChange={(e) => setNewStreet(e.target.value)}
-          />
+          {/* Straße und Hausnummer getrennt */}
+          <div className="grid grid-cols-3 gap-2">
+            <input 
+              type="text" placeholder="Straße"
+              className="col-span-2 w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs focus:outline-none focus:border-yellow-600"
+              value={newStreetName} onChange={(e) => setNewStreetName(e.target.value)}
+            />
+            <input 
+              type="text" placeholder="Hausnr."
+              className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs focus:outline-none focus:border-yellow-600"
+              value={newHouseNumber} onChange={(e) => setNewHouseNumber(e.target.value)}
+            />
+          </div>
+
           <div className="grid grid-cols-3 gap-2">
             <input 
               type="text" placeholder="PLZ"
@@ -652,14 +689,14 @@ export default function Home() {
           </p>
         )}
 
-        {/* Liste aller Schüler */}
+        {/* Liste aller Schüler mit Profil- und Lösch-Button */}
         {students.length > 0 && (
           <div className="border-t border-zinc-200 pt-3 max-h-52 overflow-y-auto space-y-2">
             <p className="text-[11px] font-bold text-zinc-400 uppercase tracking-wide mb-1">Vorhandene Schüler ({students.length})</p>
             {students.map((student) => (
               <div key={student.id} className="flex justify-between items-center bg-[#f7f5f0] px-3 py-2 rounded-lg border border-zinc-200 text-sm">
                 <div className="flex items-center gap-2">
-                  <span className="font-semibold text-zinc-800">{student.last_name}, {student.first_name}</span>
+                  <span className="font-semibold text-zinc-800">{student.name}</span>
                   {student.has_glasses && <span className="bg-blue-100 text-blue-800 text-[10px] px-1.5 py-0.5 rounded font-bold" title="Sehhilfe erforderlich">👓 Brille</span>}
                 </div>
                 <div className="flex items-center gap-1">
@@ -671,7 +708,7 @@ export default function Home() {
                     <User size={13} /> Profil
                   </button>
                   <button 
-                    onClick={() => handleDeleteStudent(student.id, `${student.first_name} ${student.last_name}`)}
+                    onClick={() => handleDeleteStudent(student.id, student.name)}
                     className="text-red-500 hover:text-red-700 p-1 transition-colors"
                     title="Schüler löschen"
                   >
@@ -767,20 +804,20 @@ export default function Home() {
                     </p>
                     
                     {expiringLicenses.map((student, sIdx) => (
-                      <span key={`lic-${sIdx}`} className="text-[9px] font-bold text-red-700 bg-red-200 px-1 rounded flex items-center justify-center gap-0.5 truncate" title={`Zulassung läuft ab: ${student.last_name}`}>
-                        <AlertTriangle size={10} className="shrink-0" /> Zulassung: {student.last_name}
+                      <span key={`lic-${sIdx}`} className="text-[9px] font-bold text-red-700 bg-red-200 px-1 rounded flex items-center justify-center gap-0.5 truncate" title={`Zulassung läuft ab: ${student.name}`}>
+                        <AlertTriangle size={10} className="shrink-0" /> Zulassung: {student.name}
                       </span>
                     ))}
 
                     {expiringPractical.map((student, sIdx) => (
-                      <span key={`prac-${sIdx}`} className="text-[9px] font-bold text-orange-800 bg-orange-200 px-1 rounded flex items-center justify-center gap-0.5 truncate" title={`Theorieprüfung Ablauf (1 Jahr): ${student.last_name}`}>
-                        <AlertTriangle size={10} className="shrink-0" /> Th.Prüf. Ablauf: {student.last_name}
+                      <span key={`prac-${sIdx}`} className="text-[9px] font-bold text-orange-800 bg-orange-200 px-1 rounded flex items-center justify-center gap-0.5 truncate" title={`Theorieprüfung Ablauf (1 Jahr): ${student.name}`}>
+                        <AlertTriangle size={10} className="shrink-0" /> Th.Prüf. Ablauf: {student.name}
                       </span>
                     ))}
 
                     {expiringTheories.map((student, sIdx) => (
-                      <span key={`theo-${sIdx}`} className="text-[9px] font-bold text-purple-800 bg-purple-200 px-1 rounded flex items-center justify-center gap-0.5 truncate" title={`Theorieausbildung Ablauf (2 Jahre): ${student.last_name}`}>
-                        <AlertTriangle size={10} className="shrink-0" /> Th.Ausb. Ablauf: {student.last_name}
+                      <span key={`theo-${sIdx}`} className="text-[9px] font-bold text-purple-800 bg-purple-200 px-1 rounded flex items-center justify-center gap-0.5 truncate" title={`Theorieausbildung Ablauf (2 Jahre): ${student.name}`}>
+                        <AlertTriangle size={10} className="shrink-0" /> Th.Ausb. Ablauf: {student.name}
                       </span>
                     ))}
                   </div>
@@ -836,7 +873,7 @@ export default function Home() {
                                 </button>
                               </div>
                             </div>
-                            <p className="font-black text-sm truncate tracking-tight">{apt.students?.first_name} {apt.students?.last_name}</p>
+                            <p className="font-black text-sm truncate tracking-tight">{apt.students?.name}</p>
                             
                             {apt.pickup_location === "Fahrschule" ? (
                               <div className="inline-flex items-center bg-white/90 px-2 py-0.5 rounded mt-1 shadow-sm">
@@ -894,10 +931,10 @@ export default function Home() {
 
             <div className="flex items-center gap-3 mb-6">
               <div className="w-12 h-12 bg-yellow-500/20 text-yellow-800 rounded-full flex items-center justify-center font-black text-xl">
-                {viewingStudent.first_name ? viewingStudent.first_name.charAt(0).toUpperCase() : "?"}
+                {viewingStudent.name.charAt(0).toUpperCase()}
               </div>
               <div>
-                <h2 className="text-xl font-bold text-zinc-900">{viewingStudent.first_name} {viewingStudent.last_name}</h2>
+                <h2 className="text-xl font-bold text-zinc-900">{viewingStudent.name}</h2>
                 {viewingStudent.has_glasses && <span className="bg-blue-100 text-blue-800 text-xs px-2 py-0.5 rounded-full font-bold">👓 Sehhilfe erforderlich</span>}
               </div>
             </div>
@@ -970,9 +1007,13 @@ export default function Home() {
               <button 
                 onClick={() => {
                   const s = viewingStudent;
+                  const { first, last } = splitFullName(s.name);
+                  const { street, number } = splitStreetAndNumber(s.street);
+                  setEditFirstName(first);
+                  setEditLastName(last);
+                  setEditStreetName(street);
+                  setEditHouseNumber(number);
                   setViewingStudent(null);
-                  setEditFirstName(s.first_name || "");
-                  setEditLastName(s.last_name || "");
                   setEditStudentProfile(s);
                 }} 
                 className="w-full bg-yellow-500 hover:bg-yellow-400 text-zinc-950 font-bold py-2.5 rounded-lg text-sm transition-all shadow-md"
@@ -1042,15 +1083,27 @@ export default function Home() {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-[10px] font-bold text-zinc-500 uppercase">Straße + Hausnummer</label>
-                <input 
-                  type="text" 
-                  className="w-full bg-[#f4f2ec] border border-zinc-300 rounded py-2 px-3 text-zinc-800 text-xs"
-                  value={editStudentProfile.street || ""} 
-                  onChange={(e) => setEditStudentProfile({...editStudentProfile, street: e.target.value})}
-                />
+              <div className="grid grid-cols-3 gap-2">
+                <div className="col-span-2">
+                  <label className="block text-[10px] font-bold text-zinc-500 uppercase">Straße</label>
+                  <input 
+                    type="text" 
+                    className="w-full bg-[#f4f2ec] border border-zinc-300 rounded py-2 px-3 text-zinc-800 text-xs"
+                    value={editStreetName} 
+                    onChange={(e) => setEditStreetName(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-zinc-500 uppercase">Hausnr.</label>
+                  <input 
+                    type="text" 
+                    className="w-full bg-[#f4f2ec] border border-zinc-300 rounded py-2 px-3 text-zinc-800 text-xs"
+                    value={editHouseNumber} 
+                    onChange={(e) => setEditHouseNumber(e.target.value)}
+                  />
+                </div>
               </div>
+
               <div className="grid grid-cols-3 gap-2">
                 <div>
                   <label className="block text-[10px] font-bold text-zinc-500 uppercase">PLZ</label>
@@ -1185,9 +1238,7 @@ export default function Home() {
                   onChange={(e) => setEditStudentId(e.target.value)}
                 >
                   {students.map((student) => (
-                    <option key={student.id} value={student.id}>
-                      {student.last_name}, {student.first_name}
-                    </option>
+                    <option key={student.id} value={student.id}>{student.name}</option>
                   ))}
                 </select>
               </div>
