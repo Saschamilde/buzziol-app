@@ -22,6 +22,14 @@ const getAllowedCarsForClass = (licenseClass?: string): ("Automatik" | "Schalter
   return ["Automatik", "Schalter"];
 };
 
+// Hilfsfunktion: Addiert Minuten auf eine Uhrzeit (HH, MM)
+const addMinutesToTime = (hourStr: string, minuteStr: string, addMins: number) => {
+  const total = (parseInt(hourStr, 10) * 60 + parseInt(minuteStr, 10) + addMins) % (24 * 60);
+  const newH = String(Math.floor(total / 60)).padStart(2, "0");
+  const newM = String(total % 60).padStart(2, "0");
+  return { hour: newH, minute: newM };
+};
+
 export default function Home() {
   // Authentifizierung (Login-Schutz)
   const [session, setSession] = useState<any>(null);
@@ -136,6 +144,72 @@ export default function Home() {
     return vehicles.filter((v) => allowedTransmissions.includes(v.transmission));
   };
 
+  // Fahrtart ändern (bei Abschlussfahrt B197 automatisch auf 15 Min. & Schalter setzen)
+  const handleDriveTypeChange = (newType: string) => {
+    setDriveType(newType);
+    if (newType === "Abschlussfahrt B197") {
+      const end = addMinutesToTime(startHour, startMinute, 15);
+      setEndHour(end.hour);
+      setEndMinute(end.minute);
+      const schalterVehicle = vehicles.find((v) => v.transmission === "Schalter");
+      if (schalterVehicle) {
+        setSelectedVehicleId(schalterVehicle.id);
+      }
+      setCar("Schalter");
+    }
+  };
+
+  const handleEditDriveTypeChange = (newType: string) => {
+    setEditDriveType(newType);
+    if (newType === "Abschlussfahrt B197") {
+      const end = addMinutesToTime(editStartHour, editStartMinute, 15);
+      setEditEndHour(end.hour);
+      setEditEndMinute(end.minute);
+      const schalterVehicle = vehicles.find((v) => v.transmission === "Schalter");
+      if (schalterVehicle) {
+        setEditVehicleId(schalterVehicle.id);
+      }
+      setEditCar("Schalter");
+    }
+  };
+
+  // Startzeit-Änderung (hält bei Abschlussfahrt B197 die 15-Minuten-Länge bei)
+  const handleStartHourChange = (h: string) => {
+    setStartHour(h);
+    if (driveType === "Abschlussfahrt B197") {
+      const end = addMinutesToTime(h, startMinute, 15);
+      setEndHour(end.hour);
+      setEndMinute(end.minute);
+    }
+  };
+
+  const handleStartMinuteChange = (m: string) => {
+    setStartMinute(m);
+    if (driveType === "Abschlussfahrt B197") {
+      const end = addMinutesToTime(startHour, m, 15);
+      setEndHour(end.hour);
+      setEndMinute(end.minute);
+    }
+  };
+
+  const handleEditStartHourChange = (h: string) => {
+    setEditStartHour(h);
+    if (editDriveType === "Abschlussfahrt B197") {
+      const end = addMinutesToTime(h, editStartMinute, 15);
+      setEditEndHour(end.hour);
+      setEditEndMinute(end.minute);
+    }
+  };
+
+  const handleEditStartMinuteChange = (m: string) => {
+    setEditStartMinute(m);
+    if (editDriveType === "Abschlussfahrt B197") {
+      const end = addMinutesToTime(editStartHour, m, 15);
+      setEditEndHour(end.hour);
+      setEditEndMinute(end.minute);
+    }
+  };
+
   // Fahrzeugauswahl beim Erstellen automatisch an die Führerscheinklasse anpassen
   const handleSelectStudentForAppointment = (studentId: string) => {
     setSelectedStudent(studentId);
@@ -147,8 +221,9 @@ export default function Home() {
     const matching = getMatchingVehiclesForClass(student.license_class);
 
     if (matching.length > 0) {
+      const preferSchalter = driveType === "Abschlussfahrt B197" ? matching.find((v) => v.transmission === "Schalter") : null;
       const stillValid = matching.find((v) => String(v.id) === String(selectedVehicleId));
-      const chosen = stillValid || matching[0];
+      const chosen = preferSchalter || stillValid || matching[0];
       setSelectedVehicleId(chosen.id);
       setCar(chosen.transmission === "Schalter" ? "Schalter" : "Automatik");
     } else {
@@ -177,8 +252,9 @@ export default function Home() {
     const matching = getMatchingVehiclesForClass(student.license_class);
 
     if (matching.length > 0) {
+      const preferSchalter = editDriveType === "Abschlussfahrt B197" ? matching.find((v) => v.transmission === "Schalter") : null;
       const stillValid = matching.find((v) => String(v.id) === String(editVehicleId));
-      const chosen = stillValid || matching[0];
+      const chosen = preferSchalter || stillValid || matching[0];
       setEditVehicleId(chosen.id);
       setEditCar(chosen.transmission === "Schalter" ? "Schalter" : "Automatik");
     } else {
@@ -699,7 +775,7 @@ export default function Home() {
     return parseInt(parts[0]) * 60 + parseInt(parts[1]);
   };
 
-  // Fahrstunden-Statistik für einen Schüler berechnen (in Minuten und 45-Min-Einheiten)
+  // Fahrstunden-Statistik für einen Schüler berechnen (inkl. separater B197-Schaltwagen-Stunden & Abschlussfahrt)
   const getStudentDrivingStats = (studentId: string) => {
     const studentApts = appointments.filter((apt) => apt.student_id === studentId);
     const stats = {
@@ -709,19 +785,36 @@ export default function Home() {
       nachtMin: 0,
       pruefungCount: 0,
       totalMin: 0,
+      schalterTrainingMin: 0,
+      b197AbschlussfahrtMin: 0,
+      b197AbschlussfahrtDone: false,
       firstLessonDate: "",
       firstExamDate: "",
     };
 
     studentApts.forEach((apt) => {
       const dur = Math.max(0, timeToMinutes(apt.end_time) - timeToMinutes(apt.start_time));
+      const isSchalter = apt.car === "Schalter";
+
       if (apt.drive_type === "Prüfung") {
         stats.pruefungCount += 1;
         if (apt.date && (!stats.firstExamDate || apt.date < stats.firstExamDate)) {
           stats.firstExamDate = apt.date;
         }
+      } else if (apt.drive_type === "Abschlussfahrt B197") {
+        stats.totalMin += dur;
+        stats.b197AbschlussfahrtMin += dur;
+        if (dur >= 15) {
+          stats.b197AbschlussfahrtDone = true;
+        }
+        if (apt.date && (!stats.firstLessonDate || apt.date < stats.firstLessonDate)) {
+          stats.firstLessonDate = apt.date;
+        }
       } else {
         stats.totalMin += dur;
+        if (isSchalter) {
+          stats.schalterTrainingMin += dur;
+        }
         if (apt.date && (!stats.firstLessonDate || apt.date < stats.firstLessonDate)) {
           stats.firstLessonDate = apt.date;
         }
@@ -867,6 +960,8 @@ export default function Home() {
     } else if (driveType === "Nachtfahrt") {
       bgStyle = "bg-yellow-400 text-black";
       timeTextBg = "bg-black/20 text-black font-bold";
+    } else if (driveType === "Abschlussfahrt B197") {
+      bgStyle = "bg-purple-600 text-white";
     } else if (driveType === "Prüfung") {
       bgStyle = "bg-red-600 text-white animate-pulse";
     }
@@ -1041,12 +1136,13 @@ export default function Home() {
               <select 
                 className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-10 text-zinc-800 appearance-none focus:outline-none focus:border-yellow-600"
                 value={driveType}
-                onChange={(e) => setDriveType(e.target.value)}
+                onChange={(e) => handleDriveTypeChange(e.target.value)}
               >
                 <option value="Übungsfahrt">Übungsfahrt (Standard)</option>
                 <option value="Überlandfahrt">Überlandfahrt (Sonderfahrt)</option>
                 <option value="Autobahnfahrt">Autobahnfahrt (Sonderfahrt)</option>
                 <option value="Nachtfahrt">Nachtfahrt (Sonderfahrt)</option>
+                <option value="Abschlussfahrt B197">Abschlussfahrt B197 (15 Min.)</option>
                 <option value="Prüfung">Praktische Prüfung</option>
               </select>
             </div>
@@ -1091,10 +1187,10 @@ export default function Home() {
             <div>
               <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wide">Von</label>
               <div className="grid grid-cols-2 gap-1">
-                <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-1 text-zinc-800 text-xs" value={startHour} onChange={(e) => setStartHour(e.target.value)}>
+                <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-1 text-zinc-800 text-xs" value={startHour} onChange={(e) => handleStartHourChange(e.target.value)}>
                   {hours.map((h) => <option key={h} value={h}>{h}</option>)}
                 </select>
-                <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-1 text-zinc-800 text-xs text-center" value={startMinute} onChange={(e) => setStartMinute(e.target.value)}>
+                <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-3 px-1 text-zinc-800 text-xs text-center" value={startMinute} onChange={(e) => handleStartMinuteChange(e.target.value)}>
                   {minutes.map((m) => <option key={m} value={m}>{m}</option>)}
                 </select>
               </div>
@@ -1689,6 +1785,9 @@ export default function Home() {
         const studentTf = getStudentTimeframes(viewingStudent);
         const tfAvgs = getTimeframeAverages();
         const classBadge = getLicenseClassBadge(viewingStudent.license_class);
+        const isB197 = (viewingStudent.license_class || "Klasse B") === "Klasse B197";
+        const schalterUnits = (stats.schalterTrainingMin / 45).toFixed(1).replace(".0", "").replace(".", ",");
+        const schalterTargetMet = stats.schalterTrainingMin >= 450;
         return (
           <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
             <div className="bg-white max-w-lg w-full p-6 rounded-xl shadow-2xl border border-zinc-300 relative max-h-[90vh] overflow-y-auto">
@@ -1757,6 +1856,40 @@ export default function Home() {
                       Gesamt: {formatLessonUnits(stats.totalMin)}
                     </span>
                   </div>
+
+                  {/* Separate Schaltwagen-Pflichtübersicht für Klasse B197 */}
+                  {isB197 && (
+                    <div className="bg-purple-50 border border-purple-200 rounded-lg p-2.5 mb-2 text-xs space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-black text-purple-900 uppercase tracking-wide">
+                          B197 Schaltwagen-Nachweis
+                        </span>
+                        {schalterTargetMet && stats.b197AbschlussfahrtDone && (
+                          <span className="bg-green-100 text-green-800 text-[10px] font-bold px-1.5 py-0.5 rounded">
+                            Vollständig ✅
+                          </span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="bg-white p-2 rounded border border-purple-200 flex flex-col">
+                          <span className="text-[10px] font-bold text-zinc-500 uppercase">Schalter (min. 10×45m)</span>
+                          <span className={`font-black mt-0.5 ${schalterTargetMet ? "text-green-700" : "text-purple-900"}`}>
+                            {schalterUnits} / 10 Std. ({stats.schalterTrainingMin} Min.){schalterTargetMet ? " ✅" : ""}
+                          </span>
+                        </div>
+                        <div className="bg-white p-2 rounded border border-purple-200 flex flex-col">
+                          <span className="text-[10px] font-bold text-zinc-500 uppercase">Abschlussfahrt (15m)</span>
+                          <span className={`font-black mt-0.5 ${stats.b197AbschlussfahrtDone ? "text-green-700" : "text-amber-700"}`}>
+                            {stats.b197AbschlussfahrtDone
+                              ? `Absolviert (${stats.b197AbschlussfahrtMin} Min.) ✅`
+                              : stats.b197AbschlussfahrtMin > 0
+                              ? `${stats.b197AbschlussfahrtMin} / 15 Min.`
+                              : "Noch offen"}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="bg-white p-2.5 rounded border border-zinc-200 mb-2 flex items-center justify-between gap-2 text-xs">
                     {completedAvg.count > 0 ? (
@@ -2237,12 +2370,13 @@ export default function Home() {
                 <select 
                   className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2.5 px-3 text-zinc-800 text-sm focus:outline-none focus:border-yellow-600"
                   value={editDriveType}
-                  onChange={(e) => setEditDriveType(e.target.value)}
+                  onChange={(e) => handleEditDriveTypeChange(e.target.value)}
                 >
                   <option value="Übungsfahrt">Übungsfahrt (Standard)</option>
                   <option value="Überlandfahrt">Überlandfahrt (Sonderfahrt)</option>
                   <option value="Autobahnfahrt">Autobahnfahrt (Sonderfahrt)</option>
                   <option value="Nachtfahrt">Nachtfahrt (Sonderfahrt)</option>
+                  <option value="Abschlussfahrt B197">Abschlussfahrt B197 (15 Min.)</option>
                   <option value="Prüfung">Praktische Prüfung</option>
                 </select>
               </div>
@@ -2283,10 +2417,10 @@ export default function Home() {
                 <div>
                   <label className="block text-xs font-bold text-zinc-500 mb-1 uppercase tracking-wide">Von</label>
                   <div className="grid grid-cols-2 gap-1">
-                    <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-1 text-zinc-800 text-xs" value={editStartHour} onChange={(e) => setEditStartHour(e.target.value)}>
+                    <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-1 text-zinc-800 text-xs" value={editStartHour} onChange={(e) => handleEditStartHourChange(e.target.value)}>
                       {hours.map((h) => <option key={h} value={h}>{h}</option>)}
                     </select>
-                    <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-1 text-zinc-800 text-xs text-center" value={editStartMinute} onChange={(e) => setEditStartMinute(e.target.value)}>
+                    <select className="bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-1 text-zinc-800 text-xs text-center" value={editStartMinute} onChange={(e) => handleEditStartMinuteChange(e.target.value)}>
                       {minutes.map((m) => <option key={m} value={m}>{m}</option>)}
                     </select>
                   </div>
