@@ -139,7 +139,7 @@ export default function Home() {
   const [appointments, setAppointments] = useState<any[]>([]);
   const [vehicles, setVehicles] = useState<any[]>([]);
 
-  // Neue Maske: Einmallink für Schüler erstellen
+  // Neue Maske: Schüler anlegen & Einmallink erstellen
   const [inviteFirstNameInput, setInviteFirstNameInput] = useState("");
   const [inviteLastNameInput, setInviteLastNameInput] = useState("");
   const [inviteBirthDateInput, setInviteBirthDateInput] = useState("");
@@ -358,7 +358,7 @@ export default function Home() {
     return () => subscription.unsubscribe();
   }, []);
 
-  // Einmallink in eigener Maske erstellen
+  // Schüler anlegen & Einmallink erstellen
   const handleCreateStudentInviteLink = async (e: React.FormEvent) => {
     e.preventDefault();
     setInviteCreateStatus("");
@@ -368,7 +368,7 @@ export default function Home() {
       return;
     }
 
-    setInviteCreateStatus("Einmallink wird erstellt...");
+    setInviteCreateStatus("Schüler & Einmallink werden erstellt...");
     const nextNumber = getNextStudentNumber();
     const combinedName = `${inviteFirstNameInput.trim()} ${inviteLastNameInput.trim()}`;
     const chosenClass = inviteLicenseClassInput || "Klasse B";
@@ -403,7 +403,7 @@ export default function Home() {
     setInviteLastNameInput("");
     setInviteBirthDateInput("");
     setInviteLicenseClassInput("Klasse B");
-    setInviteCreateStatus("Einmallink erfolgreich erstellt! ✅");
+    setInviteCreateStatus("Schüler angelegt & Einmallink erstellt! ✅");
     await fetchTeacherData();
     setTimeout(() => setInviteCreateStatus(""), 3500);
   };
@@ -1680,7 +1680,9 @@ export default function Home() {
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[10px] font-bold text-zinc-500 mb-1 uppercase">Vorname *</label>
+                  <label className="block text-[10px] font-bold text-zinc-500 mb-1 uppercase">
+                    Vorname *
+                  </label>
                   <input
                     type="text"
                     required
@@ -1690,7 +1692,9 @@ export default function Home() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-zinc-500 mb-1 uppercase">Nachname *</label>
+                  <label className="block text-[10px] font-bold text-zinc-500 mb-1 uppercase">
+                    Nachname *
+                  </label>
                   <input
                     type="text"
                     required
@@ -1702,7 +1706,9 @@ export default function Home() {
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold text-zinc-500 mb-1 uppercase">Geburtsdatum *</label>
+                <label className="block text-[10px] font-bold text-zinc-500 mb-1 uppercase">
+                  Geburtsdatum *
+                </label>
                 <input
                   type="date"
                   required
@@ -2788,11 +2794,11 @@ export default function Home() {
         </div>
       </div>
 
-      {/* EIGENE MASKE: EINMALLINK FÜR SCHÜLER ERSTELLEN */}
+      {/* MASKE: SCHÜLER ANLEGEN & EINMALLINK ERSTELLEN */}
       <div className="max-w-md mx-auto bg-white p-6 rounded-xl shadow-xl border border-zinc-200 mb-8">
         <h2 className="text-sm font-bold mb-4 text-zinc-800 flex items-center gap-2">
           <Link2 className="text-yellow-600" size={18} />
-          EINMALLINK FÜR SCHÜLER ERSTELLEN
+          SCHÜLER ANLEGEN & EINMALLINK ERSTELLEN
         </h2>
 
         <form onSubmit={handleCreateStudentInviteLink} className="space-y-3">
@@ -2871,7 +2877,7 @@ export default function Home() {
             type="submit"
             className="w-full bg-yellow-500 hover:bg-yellow-400 text-zinc-950 font-bold py-2.5 px-4 rounded-lg transition-all active:scale-95 shadow-md text-sm"
           >
-            EINMALLINK ERSTELLEN
+            SCHÜLER ANLEGEN & EINMALLINK ERSTELLEN
           </button>
         </form>
 
