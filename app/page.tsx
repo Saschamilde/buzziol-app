@@ -288,7 +288,7 @@ export default function Home() {
       const tokenToClaim = urlToken || inviteToken || meta.invite_token || null;
 
       if (tokenToClaim) {
-        const { error: rpcErr } = await supabase.rpc("claim_student_invite", {
+        const { data: claimedOk, error: rpcErr } = await supabase.rpc("claim_student_invite", {
           p_token: tokenToClaim,
           p_full_name:
             regFirstName && regLastName
@@ -297,8 +297,21 @@ export default function Home() {
           p_birth_date: regBirthDate || meta.birth_date || null,
           p_login_id: computedLoginName || meta.login_name || null,
         });
+
         if (rpcErr) {
-          setStudentLinkError(`Verknüpfungsfehler: ${rpcErr.message}`);
+          setStudentLinkError(`RPC-Fehler: ${rpcErr.message}`);
+        } else if (claimedOk) {
+          if (typeof window !== "undefined" && window.location.search.includes("invite=")) {
+            window.history.replaceState({}, "", window.location.pathname);
+          }
+          setInviteToken("");
+        } else {
+          setStudentLinkError(
+            `Kein passendes Schülerprofil zum Token gefunden (Token: ${String(tokenToClaim).slice(
+              0,
+              8
+            )}...).`
+          );
         }
       }
 
