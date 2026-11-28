@@ -73,6 +73,19 @@ export default function Home() {
   const [ownStudentProfile, setOwnStudentProfile] = useState<any>(null);
   const [studentCalendarSlots, setStudentCalendarSlots] = useState<any[]>([]);
 
+  // Selbst-Bearbeitung der persönlichen Daten im Schüler-Bereich
+  const [isEditingOwnProfile, setIsEditingOwnProfile] = useState(false);
+  const [ownStreetName, setOwnStreetName] = useState("");
+  const [ownHouseNumber, setOwnHouseNumber] = useState("");
+  const [ownPostalCode, setOwnPostalCode] = useState("");
+  const [ownCity, setOwnCity] = useState("");
+  const [ownSchoolWork, setOwnSchoolWork] = useState("");
+  const [ownPhone, setOwnPhone] = useState("");
+  const [ownEmail, setOwnEmail] = useState("");
+  const [ownHasGlasses, setOwnHasGlasses] = useState(false);
+  const [ownProfileSaving, setOwnProfileSaving] = useState(false);
+  const [ownProfileStatus, setOwnProfileStatus] = useState("");
+
   // Suche, Filter & Sortierung der Schülerliste
   const [studentSearchQuery, setStudentSearchQuery] = useState("");
   const [studentStatusFilter, setStudentStatusFilter] = useState<StudentStatusFilter>("all");
@@ -182,7 +195,6 @@ export default function Home() {
   useEffect(() => {
     setMounted(true);
 
-    // Einladungs-Parameter (?invite=...) aus der URL prüfen
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const tokenParam = params.get("invite");
@@ -204,13 +216,11 @@ export default function Home() {
       }
     }
 
-    // Aktuelle Sitzung prüfen
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session);
       loadSessionContext(session);
     });
 
-    // Auf Login / Logout reagieren
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setSession(session);
       loadSessionContext(session);
@@ -218,6 +228,57 @@ export default function Home() {
 
     return () => subscription.unsubscribe();
   }, []);
+
+  // Bearbeitungsmodus für eigene Schüler-Daten öffnen
+  const startEditingOwnProfile = () => {
+    if (!ownStudentProfile) return;
+    const { street, number } = splitStreetAndNumber(ownStudentProfile.street || "");
+    setOwnStreetName(street);
+    setOwnHouseNumber(number);
+    setOwnPostalCode(ownStudentProfile.postal_code || "");
+    setOwnCity(ownStudentProfile.city || "");
+    setOwnSchoolWork(ownStudentProfile.school_or_workplace || "");
+    setOwnPhone(ownStudentProfile.phone || "");
+    setOwnEmail(ownStudentProfile.email || session?.user?.email || "");
+    setOwnHasGlasses(Boolean(ownStudentProfile.has_glasses));
+    setOwnProfileStatus("");
+    setIsEditingOwnProfile(true);
+  };
+
+  // Eigene Schüler-Kontaktdaten speichern
+  const handleSaveOwnProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ownStudentProfile || !session?.user?.id) return;
+
+    setOwnProfileSaving(true);
+    setOwnProfileStatus("");
+
+    const combinedStreet = [ownStreetName.trim(), ownHouseNumber.trim()].filter(Boolean).join(" ");
+
+    const { error } = await supabase
+      .from("students")
+      .update({
+        street: combinedStreet || null,
+        postal_code: ownPostalCode.trim() || null,
+        city: ownCity.trim() || null,
+        school_or_workplace: ownSchoolWork.trim() || null,
+        phone: ownPhone.trim() || null,
+        email: ownEmail.trim() || null,
+        has_glasses: ownHasGlasses,
+      })
+      .eq("id", ownStudentProfile.id);
+
+    setOwnProfileSaving(false);
+
+    if (error) {
+      setOwnProfileStatus("Fehler beim Speichern: " + error.message);
+    } else {
+      await fetchStudentData(session.user.id);
+      setIsEditingOwnProfile(false);
+      setOwnProfileStatus("Persönliche Daten aktualisiert! ✅");
+      setTimeout(() => setOwnProfileStatus(""), 3500);
+    }
+  };
 
   // Einladungslink in die Zwischenablage kopieren
   const handleCopyInviteLink = async (student: any) => {
@@ -232,7 +293,7 @@ export default function Home() {
     }
   };
 
-  // Neuen Einmal-Einladungslink für einen Schüler erzeugen (z. B. bei neuem Gerät / Passwort-Reset)
+  // Neuen Einmal-Einladungslink für einen Schüler erzeugen
   const handleRegenerateInvite = async (student: any) => {
     if (!window.confirm(`Neuen Einladungslink für "${student.name}" erstellen? (Der bisherige Zugang wird dabei getrennt)`)) {
       return;
@@ -282,7 +343,6 @@ export default function Home() {
 
     setRegSubmitting(true);
 
-    // 1. Account in Supabase Auth anlegen
     const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
       email: regEmail.trim(),
       password: regPassword,
@@ -294,7 +354,6 @@ export default function Home() {
       return;
     }
 
-    // Falls keine direkte Session zurückkam, einmal einloggen
     let activeSession = signUpData.session;
     if (!activeSession) {
       const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
@@ -311,7 +370,6 @@ export default function Home() {
       activeSession = signInData.session;
     }
 
-    // 2. Einladungs-Token einlösen & Schülerprofil verknüpfen
     const { data: claimed, error: claimError } = await supabase.rpc("claim_student_invite", {
       p_token: inviteToken,
     });
@@ -324,7 +382,6 @@ export default function Home() {
       return;
     }
 
-    // URL bereinigen (?invite= entfernen)
     if (typeof window !== "undefined") {
       window.history.replaceState({}, "", window.location.pathname);
     }
@@ -1106,7 +1163,7 @@ export default function Home() {
     return Math.max(0, timeToMinutes(apt.end_time) - timeToMinutes(apt.start_time));
   };
 
-  // Fahrstunden-Statistik für einen Schüler berechnen (aus beliebiger Terminliste)
+  // Fahrstunden-Statistik für einen Schüler berechnen
   const computeStatsFromList = (aptList: any[]) => {
     const stats = {
       uebungMin: 0,
@@ -1165,7 +1222,7 @@ export default function Home() {
     return computeStatsFromList(studentApts);
   };
 
-  // Hilfsfunktion: Differenz zwischen zwei YYYY-MM-DD Daten in Monaten (1 Monat = 30,4375 Tage)
+  // Hilfsfunktion: Differenz zwischen zwei YYYY-MM-DD Daten in Monaten
   const diffInMonths = (startDateStr: string, endDateStr: string): number | null => {
     if (!startDateStr || !endDateStr) return null;
     const start = new Date(`${startDateStr}T00:00:00`);
@@ -1543,6 +1600,185 @@ export default function Home() {
                 </span>
               </div>
 
+              {/* Persönliche Kontaktdaten (vom Schüler selbst bearbeitbar) */}
+              <div className="bg-[#f7f5f0] p-4 rounded-xl border border-zinc-200 space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[11px] font-black text-zinc-700 uppercase tracking-wide">
+                    Deine persönlichen Daten
+                  </span>
+                  {!isEditingOwnProfile && (
+                    <button
+                      type="button"
+                      onClick={startEditingOwnProfile}
+                      className="bg-yellow-500 hover:bg-yellow-400 text-zinc-950 text-xs font-bold px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 shadow-sm transition-colors"
+                    >
+                      <Pencil size={12} /> Persönliche Daten bearbeiten
+                    </button>
+                  )}
+                </div>
+
+                {ownProfileStatus && (
+                  <p className={`text-xs font-semibold ${ownProfileStatus.includes("Fehler") ? "text-red-600" : "text-green-700"}`}>
+                    {ownProfileStatus}
+                  </p>
+                )}
+
+                {!isEditingOwnProfile ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <span className="block text-[10px] font-bold text-zinc-400 uppercase">Telefon</span>
+                      <p className="font-semibold text-zinc-800 flex items-center gap-1 mt-0.5">
+                        <Phone size={12} /> {ownStudentProfile.phone || "Nicht angegeben"}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-bold text-zinc-400 uppercase">E-Mail</span>
+                      <p className="font-semibold text-zinc-800 flex items-center gap-1 mt-0.5">
+                        <Mail size={12} /> {ownStudentProfile.email || session?.user?.email || "Nicht angegeben"}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-bold text-zinc-400 uppercase">Adresse</span>
+                      <p className="font-semibold text-zinc-800 flex items-center gap-1 mt-0.5">
+                        <MapPinned size={12} />
+                        {ownStudentProfile.street || ownStudentProfile.postal_code || ownStudentProfile.city
+                          ? `${ownStudentProfile.street || ""}, ${ownStudentProfile.postal_code || ""} ${ownStudentProfile.city || ""}`
+                          : "Nicht angegeben"}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-bold text-zinc-400 uppercase">Arbeitsort / Schule</span>
+                      <p className="font-semibold text-zinc-800 flex items-center gap-1 mt-0.5">
+                        <Building2 size={12} /> {ownStudentProfile.school_or_workplace || "Nicht angegeben"}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-bold text-zinc-400 uppercase">Geburtsdatum</span>
+                      <p className="font-semibold text-zinc-800 mt-0.5">
+                        {formatDateGerman(ownStudentProfile.birth_date)}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-bold text-zinc-400 uppercase">Sehhilfe</span>
+                      <p className="font-semibold text-zinc-800 mt-0.5">
+                        {ownStudentProfile.has_glasses ? "Ja (Brille / Kontaktlinsen)" : "Nein"}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSaveOwnProfile} className="space-y-3 text-xs pt-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Telefonnummer</label>
+                        <input
+                          type="text"
+                          placeholder="z. B. 0171 1234567"
+                          className="w-full bg-white border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 focus:outline-none focus:border-yellow-600"
+                          value={ownPhone}
+                          onChange={(e) => setOwnPhone(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Kontakt-E-Mail</label>
+                        <input
+                          type="email"
+                          placeholder="name@beispiel.de"
+                          className="w-full bg-white border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 focus:outline-none focus:border-yellow-600"
+                          value={ownEmail}
+                          onChange={(e) => setOwnEmail(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="col-span-2">
+                        <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Straße</label>
+                        <input
+                          type="text"
+                          placeholder="Straße"
+                          className="w-full bg-white border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 focus:outline-none focus:border-yellow-600"
+                          value={ownStreetName}
+                          onChange={(e) => setOwnStreetName(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Hausnr.</label>
+                        <input
+                          type="text"
+                          placeholder="Nr."
+                          className="w-full bg-white border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 focus:outline-none focus:border-yellow-600"
+                          value={ownHouseNumber}
+                          onChange={(e) => setOwnHouseNumber(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">PLZ</label>
+                        <input
+                          type="text"
+                          placeholder="PLZ"
+                          className="w-full bg-white border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 focus:outline-none focus:border-yellow-600"
+                          value={ownPostalCode}
+                          onChange={(e) => setOwnPostalCode(e.target.value)}
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Ort</label>
+                        <input
+                          type="text"
+                          placeholder="Ort"
+                          className="w-full bg-white border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 focus:outline-none focus:border-yellow-600"
+                          value={ownCity}
+                          onChange={(e) => setOwnCity(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Arbeitsort / Schule</label>
+                      <input
+                        type="text"
+                        placeholder="Arbeitsort oder Schule"
+                        className="w-full bg-white border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 focus:outline-none focus:border-yellow-600"
+                        value={ownSchoolWork}
+                        onChange={(e) => setOwnSchoolWork(e.target.value)}
+                      />
+                    </div>
+
+                    <label className="flex items-center gap-2 bg-white border border-zinc-300 rounded-lg px-3 py-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="w-4 h-4 text-yellow-600 rounded focus:ring-yellow-500"
+                        checked={ownHasGlasses}
+                        onChange={(e) => setOwnHasGlasses(e.target.checked)}
+                      />
+                      <span className="text-xs font-bold text-zinc-700 flex items-center gap-1">
+                        <Eye size={14} /> Sehhilfe erforderlich (Brille / Kontaktlinsen)
+                      </span>
+                    </label>
+
+                    <div className="flex gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingOwnProfile(false)}
+                        className="flex-1 bg-zinc-200 hover:bg-zinc-300 text-zinc-800 font-bold py-2 rounded-lg text-xs"
+                      >
+                        Abbrechen
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={ownProfileSaving}
+                        className="flex-1 bg-yellow-500 hover:bg-yellow-400 text-zinc-950 font-bold py-2 rounded-lg text-xs shadow-sm disabled:opacity-60"
+                      >
+                        {ownProfileSaving ? "Speichert..." : "Änderungen speichern"}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+
               {/* B197 Schaltwagen-Nachweis falls Klasse B197 */}
               {myIsB197 && (
                 <div className="bg-purple-50 border border-purple-200 rounded-lg p-3 text-xs space-y-1.5">
@@ -1707,7 +1943,6 @@ export default function Home() {
                             const topPx = slotIndex * 34;
                             const heightPx = slotSpan * 34 - 2;
 
-                            // Fremder Termin -> komplett neutraler "Belegt"-Block ohne Namen/Details
                             if (!slot.is_own) {
                               return (
                                 <div
@@ -1725,7 +1960,6 @@ export default function Home() {
                               );
                             }
 
-                            // Eigener Termin -> volle Details in gewohnter Farbcodierung
                             const design = getCardDesign(slot.car, slot.drive_type, isCompact);
                             const driveBadgeLabel =
                               slot.drive_type === "Prüfung"
