@@ -9,6 +9,8 @@ const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
 const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
 const supabase = createClient(supabaseUrl, supabaseKey);
 
+const LICENSE_CLASSES = ["Klasse B", "Klasse B197", "Klasse 78"] as const;
+
 export default function Home() {
   // Authentifizierung (Login-Schutz)
   const [session, setSession] = useState<any>(null);
@@ -23,6 +25,7 @@ export default function Home() {
   // Zustände für neuen Schüler anlegen (aufgeteilt in Vor-/Nachname und Straße/Hausnummer)
   const [newFirstName, setNewFirstName] = useState("");
   const [newLastName, setNewLastName] = useState("");
+  const [newLicenseClass, setNewLicenseClass] = useState<string>("Klasse B");
   const [newStreetName, setNewStreetName] = useState("");
   const [newHouseNumber, setNewHouseNumber] = useState("");
   const [newPostalCode, setNewPostalCode] = useState("");
@@ -121,6 +124,27 @@ export default function Home() {
     await supabase.auth.signOut();
   };
 
+  // Farb-Badge für Führerscheinklasse
+  const getLicenseClassBadge = (licenseClass?: string) => {
+    const cls = licenseClass || "Klasse B";
+    if (cls === "Klasse B197") {
+      return {
+        label: cls,
+        style: "bg-purple-100 text-purple-900 border border-purple-300",
+      };
+    }
+    if (cls === "Klasse 78") {
+      return {
+        label: cls,
+        style: "bg-teal-100 text-teal-900 border border-teal-300",
+      };
+    }
+    return {
+      label: cls,
+      style: "bg-sky-100 text-sky-900 border border-sky-300",
+    };
+  };
+
   // 15-Minuten-Slots von 07:00 bis 00:00 Uhr
   const timeSlots: { time: string; isFullHour: boolean }[] = [];
   for (let hour = 7; hour <= 23; hour++) {
@@ -216,6 +240,7 @@ export default function Home() {
 
     const { error } = await supabase.from("students").insert([{ 
       name: combinedName,
+      license_class: newLicenseClass || "Klasse B",
       street: combinedStreet || null,
       postal_code: newPostalCode.trim() || null,
       city: newCity.trim() || null,
@@ -241,6 +266,7 @@ export default function Home() {
       setStudentStatus("Schüler hinzugefügt! ✅");
       setNewFirstName("");
       setNewLastName("");
+      setNewLicenseClass("Klasse B");
       setNewStreetName("");
       setNewHouseNumber("");
       setNewPostalCode("");
@@ -279,6 +305,7 @@ export default function Home() {
       .from("students")
       .update({
         name: combinedName,
+        license_class: editStudentProfile.license_class || "Klasse B",
         street: combinedStreet || null,
         postal_code: editStudentProfile.postal_code,
         city: editStudentProfile.city,
@@ -506,22 +533,17 @@ export default function Home() {
   const getStudentTimeframes = (student: any) => {
     const stats = getStudentDrivingStats(student.id);
 
-    // 1. Abschluss der Theorie bis bestandene Theorieprüfung
     const theoryToExamMonths = diffInMonths(
       student.theory_completion_date,
       student.theory_passed_date
     );
 
-    // 2. Erste Fahrstunde bis erste praktische Prüfung (Nachprüfungen werden ignoriert;
-    // Fallback auf practical_passed_date, falls im Kalender kein Prüfungstermin eingetragen wurde)
     const firstPracticalEnd = stats.firstExamDate || student.practical_passed_date;
     const firstDriveToPracticalMonths = diffInMonths(
       stats.firstLessonDate,
       firstPracticalEnd
     );
 
-    // 3. Anmeldung beim Bürgeramt bis bestandene Praxisprüfung
-    // Fallback: Falls Anmeldung Bürgeramt nicht eingetragen ist, wird Zulassung bis minus 1 Jahr genutzt
     let registrationStart = student.citizen_office_date;
     if (!registrationStart && student.license_application_expiry) {
       const expObj = new Date(`${student.license_application_expiry}T00:00:00`);
@@ -560,9 +582,7 @@ export default function Home() {
     };
   };
 
-  // Durchschnittliche Zeitfenster (in Monaten):
-  // - Punkt 1: Alle Schüler (abgeschlossen + aktiv), die die Theorie bestanden haben
-  // - Punkt 2 & 3: Nur abgeschlossene Ausbildungen
+  // Durchschnittliche Zeitfenster (in Monaten)
   const getTimeframeAverages = () => {
     const t1Values: number[] = [];
     const t2Values: number[] = [];
@@ -571,12 +591,10 @@ export default function Home() {
     students.forEach((student) => {
       const tf = getStudentTimeframes(student);
 
-      // Punkt 1: auch aktive Schüler mit bestandener Theorieprüfung einbeziehen
       if (tf.theoryToExamMonths !== null) {
         t1Values.push(tf.theoryToExamMonths);
       }
 
-      // Punkt 2 & 3: nur abgeschlossene Ausbildungen
       if (Boolean(student.is_completed)) {
         if (tf.firstDriveToPracticalMonths !== null) t2Values.push(tf.firstDriveToPracticalMonths);
         if (tf.registrationToPracticalMonths !== null) t3Values.push(tf.registrationToPracticalMonths);
@@ -871,6 +889,20 @@ export default function Home() {
             />
           </div>
 
+          {/* Führerscheinklasse */}
+          <div>
+            <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Führerscheinklasse</label>
+            <select
+              className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs font-bold focus:outline-none focus:border-yellow-600"
+              value={newLicenseClass}
+              onChange={(e) => setNewLicenseClass(e.target.value)}
+            >
+              {LICENSE_CLASSES.map((cls) => (
+                <option key={cls} value={cls}>{cls}</option>
+              ))}
+            </select>
+          </div>
+
           <div className="grid grid-cols-2 gap-2">
             <input 
               type="date" placeholder="Geburtsdatum"
@@ -1005,35 +1037,41 @@ export default function Home() {
           </p>
         )}
 
-        {/* Liste aller Schüler mit Profil- und Lösch-Button */}
+        {/* Liste aller Schüler mit farblicher Klassen-Markierung, Profil- und Lösch-Button */}
         {students.length > 0 && (
           <div className="border-t border-zinc-200 pt-3 max-h-52 overflow-y-auto space-y-2">
             <p className="text-[11px] font-bold text-zinc-400 uppercase tracking-wide mb-1">Vorhandene Schüler ({students.length})</p>
-            {students.map((student) => (
-              <div key={student.id} className="flex justify-between items-center bg-[#f7f5f0] px-3 py-2 rounded-lg border border-zinc-200 text-sm">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="font-semibold text-zinc-800">{student.name}</span>
-                  {student.has_glasses && <span className="bg-blue-100 text-blue-800 text-[10px] px-1.5 py-0.5 rounded font-bold" title="Sehhilfe erforderlich">👓 Brille</span>}
-                  {student.is_completed && <span className="bg-green-100 text-green-800 text-[10px] px-1.5 py-0.5 rounded font-bold" title="Ausbildung abgeschlossen">✅ Fertig</span>}
+            {students.map((student) => {
+              const badge = getLicenseClassBadge(student.license_class);
+              return (
+                <div key={student.id} className="flex justify-between items-center bg-[#f7f5f0] px-3 py-2 rounded-lg border border-zinc-200 text-sm">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-semibold text-zinc-800">{student.name}</span>
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${badge.style}`}>
+                      {badge.label}
+                    </span>
+                    {student.has_glasses && <span className="bg-blue-100 text-blue-800 text-[10px] px-1.5 py-0.5 rounded font-bold" title="Sehhilfe erforderlich">👓 Brille</span>}
+                    {student.is_completed && <span className="bg-green-100 text-green-800 text-[10px] px-1.5 py-0.5 rounded font-bold" title="Ausbildung abgeschlossen">✅ Fertig</span>}
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button 
+                      onClick={() => setViewingStudent(student)}
+                      className="bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-900 px-2 py-1 rounded text-xs font-bold transition-colors flex items-center gap-1"
+                      title="Profil anzeigen"
+                    >
+                      <User size={13} /> Profil
+                    </button>
+                    <button 
+                      onClick={() => handleDeleteStudent(student.id, student.name)}
+                      className="text-red-500 hover:text-red-700 p-1 transition-colors"
+                      title="Schüler löschen"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button 
-                    onClick={() => setViewingStudent(student)}
-                    className="bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-900 px-2 py-1 rounded text-xs font-bold transition-colors flex items-center gap-1"
-                    title="Profil anzeigen"
-                  >
-                    <User size={13} /> Profil
-                  </button>
-                  <button 
-                    onClick={() => handleDeleteStudent(student.id, student.name)}
-                    className="text-red-500 hover:text-red-700 p-1 transition-colors"
-                    title="Schüler löschen"
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -1245,6 +1283,7 @@ export default function Home() {
         const uebungDiffMin = stats.uebungMin - completedAvg.avgUebungMin;
         const studentTf = getStudentTimeframes(viewingStudent);
         const tfAvgs = getTimeframeAverages();
+        const classBadge = getLicenseClassBadge(viewingStudent.license_class);
         return (
           <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
             <div className="bg-white max-w-lg w-full p-6 rounded-xl shadow-2xl border border-zinc-300 relative max-h-[90vh] overflow-y-auto">
@@ -1259,6 +1298,9 @@ export default function Home() {
                 <div>
                   <h2 className="text-xl font-bold text-zinc-900">{viewingStudent.name}</h2>
                   <div className="flex flex-wrap gap-1.5 mt-0.5">
+                    <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${classBadge.style}`}>
+                      {classBadge.label}
+                    </span>
                     {viewingStudent.has_glasses && <span className="bg-blue-100 text-blue-800 text-xs px-2 py-0.5 rounded-full font-bold">👓 Sehhilfe erforderlich</span>}
                     {viewingStudent.is_completed ? (
                       <span className="bg-green-100 text-green-800 text-xs px-2 py-0.5 rounded-full font-bold">✅ Ausbildung abgeschlossen</span>
@@ -1311,7 +1353,6 @@ export default function Home() {
                     </span>
                   </div>
 
-                  {/* Vergleich nur Übungsstunden vs. abgeschlossene Ausbildungen */}
                   <div className="bg-white p-2.5 rounded border border-zinc-200 mb-2 flex items-center justify-between gap-2 text-xs">
                     {completedAvg.count > 0 ? (
                       <>
@@ -1378,7 +1419,6 @@ export default function Home() {
                   </div>
 
                   <div className="space-y-1.5 text-xs">
-                    {/* 1. Theorie-Abschluss bis bestandene Theorieprüfung (inkl. aktive Schüler mit bestandener Theorie) */}
                     <div className="bg-white p-2 rounded border border-zinc-200 flex items-center justify-between gap-2">
                       <div>
                         <span className="font-bold text-zinc-800 block">1. Theorie-Abschluss → Theorieprüfung</span>
@@ -1391,7 +1431,6 @@ export default function Home() {
                       </span>
                     </div>
 
-                    {/* 2. Erste Fahrstunde bis erste praktische Prüfung (nur abgeschlossene, ohne Nachprüfungen) */}
                     <div className="bg-white p-2 rounded border border-zinc-200 flex items-center justify-between gap-2">
                       <div>
                         <span className="font-bold text-zinc-800 block">2. Erste Fahrstunde → 1. Praxisprüfung</span>
@@ -1405,7 +1444,6 @@ export default function Home() {
                       </span>
                     </div>
 
-                    {/* 3. Anmeldung Bürgeramt bis bestandene Praxisprüfung (nur abgeschlossene) */}
                     <div className="bg-white p-2 rounded border border-zinc-200 flex items-center justify-between gap-2">
                       <div>
                         <span className="font-bold text-zinc-800 block">3. Bürgeramt (Zulassung) → best. Praxisprüfung</span>
@@ -1473,7 +1511,7 @@ export default function Home() {
                     setEditStreetName(street);
                     setEditHouseNumber(number);
                     setViewingStudent(null);
-                    setEditStudentProfile(s);
+                    setEditStudentProfile({ ...s, license_class: s.license_class || "Klasse B" });
                   }} 
                   className="w-full bg-yellow-500 hover:bg-yellow-400 text-zinc-950 font-bold py-2.5 rounded-lg text-sm transition-all shadow-md"
                 >
@@ -1518,6 +1556,19 @@ export default function Home() {
                     onChange={(e) => setEditLastName(e.target.value)}
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-zinc-500 uppercase">Führerscheinklasse</label>
+                <select
+                  className="w-full bg-[#f4f2ec] border border-zinc-300 rounded py-2 px-3 text-zinc-800 text-xs font-bold"
+                  value={editStudentProfile.license_class || "Klasse B"}
+                  onChange={(e) => setEditStudentProfile({ ...editStudentProfile, license_class: e.target.value })}
+                >
+                  {LICENSE_CLASSES.map((cls) => (
+                    <option key={cls} value={cls}>{cls}</option>
+                  ))}
+                </select>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
