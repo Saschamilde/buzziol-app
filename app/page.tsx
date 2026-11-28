@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { createClient } from "@supabase/supabase-js";
-import { User, Clock, CalendarDays, Calendar as CalendarIcon, ListTodo, Car, UserPlus, Trash2, KeyRound, ChevronLeft, ChevronRight, MapPin, Pencil, X, Eye, Phone, Mail, MapPinned, Building2, Calendar, FileText, AlertTriangle, CheckCircle, Lock, LogOut } from "lucide-react";
+import { User, Clock, CalendarDays, Calendar as CalendarIcon, ListTodo, Car, UserPlus, Trash2, KeyRound, ChevronLeft, ChevronRight, MapPin, Pencil, X, Eye, Phone, Mail, MapPinned, Building2, Calendar, FileText, AlertTriangle, CheckCircle, Lock, LogOut, Fuel } from "lucide-react";
 
 // 1. Supabase Verbindung
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
@@ -10,6 +10,9 @@ const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
 const supabase = createClient(supabaseUrl, supabaseKey);
 
 const LICENSE_CLASSES = ["Klasse B", "Klasse B197", "Klasse 78"] as const;
+const VEHICLE_COLORS = ["Weiß", "Cremé", "Anthrazit"] as const;
+const FUEL_TYPES = ["Diesel", "Benzin"] as const;
+const TRANSMISSIONS = ["Schalter", "Automatik"] as const;
 
 // Hilfsfunktion: Erlaubte Fahrzeuge je nach Führerscheinklasse
 const getAllowedCarsForClass = (licenseClass?: string): ("Automatik" | "Schalter")[] => {
@@ -29,6 +32,16 @@ export default function Home() {
 
   const [students, setStudents] = useState<any[]>([]);
   const [appointments, setAppointments] = useState<any[]>([]);
+  const [vehicles, setVehicles] = useState<any[]>([]);
+
+  // Zustände für neues Fahrzeug anlegen
+  const [newManufacturer, setNewManufacturer] = useState("");
+  const [newModelType, setNewModelType] = useState("");
+  const [newVehicleColor, setNewVehicleColor] = useState<string>("Weiß");
+  const [newFuelType, setNewFuelType] = useState<string>("Diesel");
+  const [newTransmission, setNewTransmission] = useState<string>("Schalter");
+  const [newLicensePlate, setNewLicensePlate] = useState("");
+  const [vehicleStatus, setVehicleStatus] = useState("");
   
   // Zustände für neuen Schüler anlegen (aufgeteilt in Vor-/Nachname und Straße/Hausnummer)
   const [newFirstName, setNewFirstName] = useState("");
@@ -108,6 +121,7 @@ export default function Home() {
       } else {
         setStudents([]);
         setAppointments([]);
+        setVehicles([]);
       }
     });
 
@@ -173,6 +187,13 @@ export default function Home() {
       label: cls,
       style: "bg-sky-100 text-sky-900 border border-sky-300",
     };
+  };
+
+  // Farbpunkt für Fahrzeugfarbe
+  const getVehicleColorSwatch = (color?: string) => {
+    if (color === "Anthrazit") return "bg-[#3f3f46] border-zinc-600";
+    if (color === "Cremé") return "bg-[#efe6d0] border-amber-300";
+    return "bg-white border-zinc-400";
   };
 
   // 15-Minuten-Slots von 07:00 bis 00:00 Uhr
@@ -253,6 +274,59 @@ export default function Home() {
       .order("start_time", { ascending: true });
     
     if (aptData) setAppointments(aptData);
+
+    const { data: vehicleData } = await supabase
+      .from("vehicles")
+      .select("*")
+      .order("manufacturer", { ascending: true });
+
+    if (vehicleData) setVehicles(vehicleData);
+  };
+
+  // Fahrzeug anlegen
+  const handleAddVehicle = async () => {
+    if (!newManufacturer.trim() || !newModelType.trim() || !newLicensePlate.trim()) {
+      setVehicleStatus("Bitte Hersteller, Typ und Kennzeichen eingeben!");
+      return;
+    }
+
+    setVehicleStatus("Wird gespeichert...");
+    const { error } = await supabase.from("vehicles").insert([
+      {
+        manufacturer: newManufacturer.trim(),
+        model_type: newModelType.trim(),
+        color: newVehicleColor,
+        fuel_type: newFuelType,
+        transmission: newTransmission,
+        license_plate: newLicensePlate.trim().toUpperCase(),
+      },
+    ]);
+
+    if (error) {
+      setVehicleStatus("Fehler: " + error.message);
+    } else {
+      setVehicleStatus("Fahrzeug hinzugefügt! ✅");
+      setNewManufacturer("");
+      setNewModelType("");
+      setNewVehicleColor("Weiß");
+      setNewFuelType("Diesel");
+      setNewTransmission("Schalter");
+      setNewLicensePlate("");
+      fetchData();
+      setTimeout(() => setVehicleStatus(""), 3000);
+    }
+  };
+
+  // Fahrzeug löschen
+  const handleDeleteVehicle = async (vehicleId: string, label: string) => {
+    if (!window.confirm(`Fahrzeug "${label}" wirklich löschen?`)) return;
+
+    const { error } = await supabase.from("vehicles").delete().eq("id", vehicleId);
+    if (error) {
+      alert("Fehler beim Löschen des Fahrzeugs: " + error.message);
+    } else {
+      fetchData();
+    }
   };
 
   // 3. Schüler anlegen mit Profil-Daten
@@ -1137,6 +1211,150 @@ export default function Home() {
                 </div>
               );
             })}
+          </div>
+        )}
+      </div>
+
+      {/* FAHRZEUG-VERWALTUNG */}
+      <div className="max-w-md mx-auto bg-white p-6 rounded-xl shadow-xl border border-zinc-200 mb-8">
+        <h2 className="text-sm font-bold mb-4 text-zinc-800 flex items-center gap-2">
+          <Car className="text-zinc-500" size={18} />
+          NEUES FAHRZEUG ANLEGEN & FLOTTE
+        </h2>
+
+        <div className="space-y-3 mb-4">
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Hersteller *</label>
+              <input
+                type="text"
+                placeholder="z. B. Cupra"
+                className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs font-bold focus:outline-none focus:border-yellow-600"
+                value={newManufacturer}
+                onChange={(e) => setNewManufacturer(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Typ *</label>
+              <input
+                type="text"
+                placeholder="z. B. Leon"
+                className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs font-bold focus:outline-none focus:border-yellow-600"
+                value={newModelType}
+                onChange={(e) => setNewModelType(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Farbe</label>
+              <select
+                className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs font-bold focus:outline-none focus:border-yellow-600"
+                value={newVehicleColor}
+                onChange={(e) => setNewVehicleColor(e.target.value)}
+              >
+                {VEHICLE_COLORS.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Kraftstoff</label>
+              <select
+                className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs font-bold focus:outline-none focus:border-yellow-600"
+                value={newFuelType}
+                onChange={(e) => setNewFuelType(e.target.value)}
+              >
+                {FUEL_TYPES.map((f) => (
+                  <option key={f} value={f}>{f}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Getriebe</label>
+              <select
+                className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs font-bold focus:outline-none focus:border-yellow-600"
+                value={newTransmission}
+                onChange={(e) => setNewTransmission(e.target.value)}
+              >
+                {TRANSMISSIONS.map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Kennzeichen *</label>
+              <input
+                type="text"
+                placeholder="z. B. LOS-BF 123"
+                className="w-full bg-[#f4f2ec] border border-zinc-300 rounded-lg py-2 px-3 text-zinc-800 text-xs font-bold uppercase focus:outline-none focus:border-yellow-600"
+                value={newLicensePlate}
+                onChange={(e) => setNewLicensePlate(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <button
+            onClick={handleAddVehicle}
+            className="w-full bg-zinc-800 hover:bg-zinc-700 text-white font-bold py-2.5 px-4 rounded-lg transition-colors text-sm"
+          >
+            FAHRZEUG ANLEGEN
+          </button>
+        </div>
+
+        {vehicleStatus && (
+          <p className={`text-xs font-semibold mb-3 text-center ${vehicleStatus.includes('Fehler') || vehicleStatus.includes('Bitte') ? 'text-red-600' : 'text-green-600'}`}>
+            {vehicleStatus}
+          </p>
+        )}
+
+        {vehicles.length > 0 && (
+          <div className="border-t border-zinc-200 pt-3 max-h-52 overflow-y-auto space-y-2">
+            <p className="text-[11px] font-bold text-zinc-400 uppercase tracking-wide mb-1">
+              Vorhandene Fahrzeuge ({vehicles.length})
+            </p>
+            {vehicles.map((v) => (
+              <div
+                key={v.id}
+                className="flex justify-between items-center bg-[#f7f5f0] px-3 py-2 rounded-lg border border-zinc-200 text-xs"
+              >
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      className={`w-3 h-3 rounded-full border shrink-0 ${getVehicleColorSwatch(v.color)}`}
+                      title={`Farbe: ${v.color}`}
+                    />
+                    <span className="font-bold text-zinc-900">
+                      {v.manufacturer} {v.model_type}
+                    </span>
+                    <span className="bg-white border border-zinc-300 text-zinc-800 font-mono font-bold px-1.5 py-0.5 rounded text-[11px]">
+                      {v.license_plate}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-zinc-600 flex items-center gap-2">
+                    <span>Farbe: {v.color}</span>
+                    <span>·</span>
+                    <span className="inline-flex items-center gap-0.5">
+                      <Fuel size={11} /> {v.fuel_type}
+                    </span>
+                    <span>·</span>
+                    <span className="font-semibold text-zinc-800">{v.transmission}</span>
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => handleDeleteVehicle(v.id, `${v.manufacturer} ${v.model_type} (${v.license_plate})`)}
+                  className="text-red-500 hover:text-red-700 p-1 transition-colors shrink-0"
+                  title="Fahrzeug löschen"
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
+            ))}
           </div>
         )}
       </div>
