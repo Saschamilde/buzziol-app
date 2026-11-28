@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { createClient } from "@supabase/supabase-js";
-import { User, Clock, CalendarDays, Calendar as CalendarIcon, ListTodo, Car, UserPlus, Trash2, KeyRound, ChevronLeft, ChevronRight, MapPin, Pencil, X, Eye, Phone, Mail, MapPinned, Building2, Calendar, FileText, AlertTriangle, CheckCircle, Lock, LogOut, Fuel } from "lucide-react";
+import { User, Clock, CalendarDays, Calendar as CalendarIcon, ListTodo, Car, UserPlus, Trash2, KeyRound, ChevronLeft, ChevronRight, MapPin, Pencil, X, Eye, Phone, Mail, MapPinned, Building2, Calendar, FileText, AlertTriangle, CheckCircle, Lock, LogOut, Fuel, ArrowUpDown } from "lucide-react";
 
 // 1. Supabase Verbindung
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
@@ -13,6 +13,9 @@ const LICENSE_CLASSES = ["Klasse B", "Klasse B197", "Klasse 78"] as const;
 const VEHICLE_COLORS = ["Weiß", "Cremé", "Anthrazit"] as const;
 const FUEL_TYPES = ["Diesel", "Benzin"] as const;
 const TRANSMISSIONS = ["Schalter", "Automatik"] as const;
+
+type StudentSortField = "student_number" | "last_name" | "first_name" | "expiry_date";
+type SortDirection = "asc" | "desc";
 
 // Hilfsfunktion: Erlaubte Getriebe je nach Führerscheinklasse
 const getAllowedCarsForClass = (licenseClass?: string): ("Automatik" | "Schalter")[] => {
@@ -47,6 +50,10 @@ export default function Home() {
   const [students, setStudents] = useState<any[]>([]);
   const [appointments, setAppointments] = useState<any[]>([]);
   const [vehicles, setVehicles] = useState<any[]>([]);
+
+  // Sortierung der Schülerliste
+  const [studentSortBy, setStudentSortBy] = useState<StudentSortField>("student_number");
+  const [studentSortDir, setStudentSortDir] = useState<SortDirection>("asc");
 
   // Zustände für neues Fahrzeug anlegen
   const [newManufacturer, setNewManufacturer] = useState("");
@@ -422,6 +429,57 @@ export default function Home() {
       return { street: match[1], number: match[2] };
     }
     return { street: streetStr.trim(), number: "" };
+  };
+
+  // Hilfsfunktion: Relevantes Ablaufdatum eines Schülers ermitteln
+  // (Ablauf theoretische Prüfung falls bestanden, sonst Zulassungsfrist)
+  const getRelevantExpiryDate = (student: any): string => {
+    if (student?.theory_passed_date) {
+      return calculatePracticalExpiry(student.theory_passed_date);
+    }
+    return student?.license_application_expiry || "";
+  };
+
+  // Sortierte Schülerliste erzeugen
+  const getSortedStudents = () => {
+    const dirMultiplier = studentSortDir === "asc" ? 1 : -1;
+
+    return [...students].sort((a, b) => {
+      if (studentSortBy === "student_number") {
+        const numA = a.student_number ?? Number.MAX_SAFE_INTEGER;
+        const numB = b.student_number ?? Number.MAX_SAFE_INTEGER;
+        if (numA !== numB) return (numA - numB) * dirMultiplier;
+        return String(a.name || "").localeCompare(String(b.name || ""), "de");
+      }
+
+      if (studentSortBy === "first_name") {
+        const nameA = splitFullName(a.name || "");
+        const nameB = splitFullName(b.name || "");
+        const cmpFirst = nameA.first.localeCompare(nameB.first, "de", { sensitivity: "base" });
+        if (cmpFirst !== 0) return cmpFirst * dirMultiplier;
+        return nameA.last.localeCompare(nameB.last, "de", { sensitivity: "base" }) * dirMultiplier;
+      }
+
+      if (studentSortBy === "last_name") {
+        const nameA = splitFullName(a.name || "");
+        const nameB = splitFullName(b.name || "");
+        const cmpLast = nameA.last.localeCompare(nameB.last, "de", { sensitivity: "base" });
+        if (cmpLast !== 0) return cmpLast * dirMultiplier;
+        return nameA.first.localeCompare(nameB.first, "de", { sensitivity: "base" }) * dirMultiplier;
+      }
+
+      // expiry_date: Ablaufdatum von entweder Theoretischer Prüfung (falls bestanden) oder Zulassung
+      const expA = getRelevantExpiryDate(a);
+      const expB = getRelevantExpiryDate(b);
+      if (!expA && !expB) {
+        return ((a.student_number ?? 999999) - (b.student_number ?? 999999));
+      }
+      if (!expA) return 1;
+      if (!expB) return -1;
+      const cmpDate = expA.localeCompare(expB);
+      if (cmpDate !== 0) return cmpDate * dirMultiplier;
+      return String(a.name || "").localeCompare(String(b.name || ""), "de");
+    });
   };
 
   // 2. Daten laden (Schüler nach Schülernummer / Anlegedatum sortiert)
@@ -1043,6 +1101,7 @@ export default function Home() {
   const allowedCarsForEdit = getAllowedCarsForClass(editStudentObj?.license_class);
   const matchingVehiclesForEdit = getMatchingVehiclesForClass(editStudentObj?.license_class);
   const editMinuteOptions = editDriveType === "Prüfung" ? minutes5 : minutes15;
+  const sortedStudents = getSortedStudents();
 
   // Ladebildschirm während Session-Check
   if (authLoading) {
@@ -1470,46 +1529,87 @@ export default function Home() {
           </p>
         )}
 
-        {/* Liste aller Schüler mit Schülernummer, farblicher Klassen-Markierung, Profil- und Lösch-Button */}
+        {/* Liste aller Schüler mit Sortierung, Schülernummer, farblicher Klassen-Markierung, Profil- und Lösch-Button */}
         {students.length > 0 && (
-          <div className="border-t border-zinc-200 pt-3 max-h-52 overflow-y-auto space-y-2">
-            <p className="text-[11px] font-bold text-zinc-400 uppercase tracking-wide mb-1">Vorhandene Schüler ({students.length})</p>
-            {students.map((student) => {
-              const badge = getLicenseClassBadge(student.license_class);
-              return (
-                <div key={student.id} className="flex justify-between items-center bg-[#f7f5f0] px-3 py-2 rounded-lg border border-zinc-200 text-sm">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {student.student_number && (
-                      <span className="bg-zinc-800 text-white font-mono text-[10px] px-1.5 py-0.5 rounded font-bold">
-                        {formatStudentNumber(student.student_number)}
-                      </span>
-                    )}
-                    <span className="font-semibold text-zinc-800">{student.name}</span>
-                    <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${badge.style}`}>
-                      {badge.label}
-                    </span>
-                    {student.has_glasses && <span className="bg-blue-100 text-blue-800 text-[10px] px-1.5 py-0.5 rounded font-bold" title="Sehhilfe erforderlich">👓 Brille</span>}
-                    {student.is_completed && <span className="bg-green-100 text-green-800 text-[10px] px-1.5 py-0.5 rounded font-bold" title="Ausbildung abgeschlossen">✅ Fertig</span>}
+          <div className="border-t border-zinc-200 pt-3 space-y-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <p className="text-[11px] font-bold text-zinc-400 uppercase tracking-wide">
+                Vorhandene Schüler ({sortedStudents.length})
+              </p>
+              <div className="flex items-center gap-1">
+                <select
+                  aria-label="Schüler sortieren nach"
+                  className="bg-[#f4f2ec] border border-zinc-300 rounded px-2 py-1 text-[11px] font-bold text-zinc-800 focus:outline-none focus:border-yellow-600"
+                  value={studentSortBy}
+                  onChange={(e) => setStudentSortBy(e.target.value as StudentSortField)}
+                >
+                  <option value="student_number">Schülernummer</option>
+                  <option value="last_name">Name (Nachname)</option>
+                  <option value="first_name">Vorname</option>
+                  <option value="expiry_date">Ablaufdatum (Zulassung / Th.-Prüf.)</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setStudentSortDir(studentSortDir === "asc" ? "desc" : "asc")}
+                  className="bg-[#f4f2ec] hover:bg-zinc-200 border border-zinc-300 rounded px-2 py-1 text-[11px] font-bold text-zinc-800 inline-flex items-center gap-1 transition-colors"
+                  title={studentSortDir === "asc" ? "Aufsteigend (klicken für Absteigend)" : "Absteigend (klicken für Aufsteigend)"}
+                >
+                  <ArrowUpDown size={12} />
+                  {studentSortDir === "asc" ? "Auf" : "Ab"}
+                </button>
+              </div>
+            </div>
+
+            <div className="max-h-56 overflow-y-auto space-y-2 pr-0.5">
+              {sortedStudents.map((student) => {
+                const badge = getLicenseClassBadge(student.license_class);
+                const relevantExpiry = getRelevantExpiryDate(student);
+                const isTheoryExpiry = Boolean(student.theory_passed_date);
+                return (
+                  <div key={student.id} className="flex justify-between items-center bg-[#f7f5f0] px-3 py-2 rounded-lg border border-zinc-200 text-sm gap-2">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {student.student_number && (
+                          <span className="bg-zinc-800 text-white font-mono text-[10px] px-1.5 py-0.5 rounded font-bold">
+                            {formatStudentNumber(student.student_number)}
+                          </span>
+                        )}
+                        <span className="font-semibold text-zinc-800">{student.name}</span>
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${badge.style}`}>
+                          {badge.label}
+                        </span>
+                        {student.has_glasses && <span className="bg-blue-100 text-blue-800 text-[10px] px-1.5 py-0.5 rounded font-bold" title="Sehhilfe erforderlich">👓 Brille</span>}
+                        {student.is_completed && <span className="bg-green-100 text-green-800 text-[10px] px-1.5 py-0.5 rounded font-bold" title="Ausbildung abgeschlossen">✅ Fertig</span>}
+                      </div>
+                      {relevantExpiry && (
+                        <p className="text-[10px] text-zinc-500 font-semibold">
+                          {isTheoryExpiry ? "Th.-Prüf. Ablauf:" : "Zulassung bis:"}{" "}
+                          <span className={isTheoryExpiry ? "text-orange-700" : "text-red-700"}>
+                            {formatDateGerman(relevantExpiry)}
+                          </span>
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button 
+                        onClick={() => setViewingStudent(student)}
+                        className="bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-900 px-2 py-1 rounded text-xs font-bold transition-colors flex items-center gap-1"
+                        title="Profil anzeigen"
+                      >
+                        <User size={13} /> Profil
+                      </button>
+                      <button 
+                        onClick={() => handleDeleteStudent(student.id, student.name)}
+                        className="text-red-500 hover:text-red-700 p-1 transition-colors"
+                        title="Schüler löschen"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button 
-                      onClick={() => setViewingStudent(student)}
-                      className="bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-900 px-2 py-1 rounded text-xs font-bold transition-colors flex items-center gap-1"
-                      title="Profil anzeigen"
-                    >
-                      <User size={13} /> Profil
-                    </button>
-                    <button 
-                      onClick={() => handleDeleteStudent(student.id, student.name)}
-                      className="text-red-500 hover:text-red-700 p-1 transition-colors"
-                      title="Schüler löschen"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
